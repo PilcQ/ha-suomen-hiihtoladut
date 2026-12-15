@@ -100,6 +100,20 @@
       },
       "last_groomed": {
         "name": "Last groomed"
+      },
+      "snow_depth": {
+        "name": "Snow depth",
+        "state_attributes": {
+          "observed": {
+            "name": "Observed"
+          },
+          "station_latitude": {
+            "name": "Station latitude"
+          },
+          "station_longitude": {
+            "name": "Station longitude"
+          }
+        }
       }
     }
   }

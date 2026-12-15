@@ -100,6 +100,20 @@
       },
       "last_groomed": {
         "name": "Viimeksi kunnostettu"
+      },
+      "snow_depth": {
+        "name": "Lumensyvyys",
+        "state_attributes": {
+          "observed": {
+            "name": "Havaintoaika"
+          },
+          "station_latitude": {
+            "name": "Aseman leveysaste"
+          },
+          "station_longitude": {
+            "name": "Aseman pituusaste"
+          }
+        }
       }
     }
   }

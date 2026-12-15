@@ -1,0 +1,103 @@
+"""Snow depth (FMI) tests."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.hiihtoladut.const import CONF_AREA, CONF_PROVIDER, CONF_TRAILS, DOMAIN
+from custom_components.hiihtoladut.snow import (
+    FMI_WFS_URL,
+    SnowDepthError,
+    async_fetch_snow_depth,
+    parse_snow_depth,
+)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+SNOW_XML = (FIXTURES / "fmi_snow.xml").read_text(encoding="utf-8")
+
+
+def test_parse_latest_valid() -> None:
+    snow = parse_snow_depth(SNOW_XML)
+    assert snow is not None
+    # 07:00 is NaN, so 06:00 is the newest real value.
+    assert snow.depth_cm == 6.0
+    assert snow.observed == datetime(2026, 12, 15, 6, tzinfo=UTC)
+    assert snow.latitude == pytest.approx(62.89256)
+
+
+def test_parse_no_snow_and_empty() -> None:
+    no_cover = SNOW_XML.replace("<BsWfs:ParameterValue>6.0", "<BsWfs:ParameterValue>-1.0")
+    assert parse_snow_depth(no_cover).depth_cm == 0.0
+    empty = '<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0"/>'
+    assert parse_snow_depth(empty) is None
+
+
+async def test_fetch(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(FMI_WFS_URL, text=SNOW_XML)
+    snow = await async_fetch_snow_depth(async_get_clientsession(hass), "kuopio")
+    assert snow.depth_cm == 6.0
+    assert aioclient_mock.mock_calls[0][1].query["place"] == "kuopio"
+
+
+async def test_fetch_unknown_place(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(
+        FMI_WFS_URL,
+        status=400,
+        text=(FIXTURES / "fmi_no_location.xml").read_text(encoding="utf-8"),
+    )
+    assert await async_fetch_snow_depth(async_get_clientsession(hass), "nowhere") is None
+
+
+@pytest.mark.parametrize(("status", "text"), [(500, "oops"), (200, "<not xml")])
+async def test_fetch_errors(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, status: int, text: str
+) -> None:
+    aioclient_mock.get(FMI_WFS_URL, status=status, text=text)
+    with pytest.raises(SnowDepthError):
+        await async_fetch_snow_depth(async_get_clientsession(hass), "kuopio")
+
+
+async def test_snow_sensor(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(FMI_WFS_URL, text=SNOW_XML)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="fake_riihimaki",
+        title="Riihimäki",
+        data={CONF_PROVIDER: "fake", CONF_AREA: "riihimaki"},
+        options={CONF_TRAILS: ["t1"]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    state = hass.states.get("sensor.riihimaki_snow_depth")
+    assert state.state == "6.0"
+    assert state.attributes["unit_of_measurement"] == "cm"
+    assert state.attributes["observed"] == datetime(2026, 12, 15, 6, tzinfo=UTC)
+
+
+async def test_snow_failure_does_not_block_trails(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(FMI_WFS_URL, status=503)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="fake_riihimaki",
+        title="Riihimäki",
+        data={CONF_PROVIDER: "fake", CONF_AREA: "riihimaki"},
+        options={CONF_TRAILS: ["t1"]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.peltosaari_5_km_status").state == "groomed"
+    assert hass.states.get("sensor.riihimaki_snow_depth").state == "unavailable"

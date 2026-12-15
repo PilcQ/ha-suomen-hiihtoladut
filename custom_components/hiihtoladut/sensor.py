@@ -11,7 +11,9 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
+    SensorStateClass,
 )
+from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -20,6 +22,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import ATTRIBUTION, CONF_TRAILS, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
 from .providers import Trail, TrailStatus
+from .snow import SnowDepthCoordinator
 
 PARALLEL_UPDATES = 0
 
@@ -55,12 +58,15 @@ async def async_setup_entry(
 ) -> None:
     """Create sensors for the followed trails."""
     coordinator = entry.runtime_data
-    async_add_entities(
+    entities: list[SensorEntity] = [
         TrailSensor(coordinator, trail_id, description)
         for trail_id in entry.options.get(CONF_TRAILS, [])
         if trail_id in coordinator.data
         for description in SENSORS
-    )
+    ]
+    if coordinator.snow is not None:
+        entities.append(SnowDepthSensor(coordinator.snow, entry))
+    async_add_entities(entities)
 
 
 class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
@@ -121,4 +127,49 @@ class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
             "condition": trail.condition,
             "notes": trail.notes,
             **{k: v for k, v in trail.extra.items() if v is not None},
+        }
+
+
+class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):
+    """Snow depth near the area, from the Finnish Meteorological Institute."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "snow_depth"
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_native_unit_of_measurement = UnitOfLength.CENTIMETERS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_attribution = "Ilmatieteen laitos (CC BY 4.0)"
+
+    def __init__(self, coordinator: SnowDepthCoordinator, entry: HiihtoladutConfigEntry) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.unique_id}_snow_depth"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.unique_id}_area")},
+            name=entry.title,
+            manufacturer="Ilmatieteen laitos",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def available(self) -> bool:
+        """Unavailable when FMI has no station data for the place."""
+        return super().available and self.coordinator.data is not None
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the snow depth."""
+        data = self.coordinator.data
+        return data.depth_cm if data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Observation time and station location."""
+        data = self.coordinator.data
+        if data is None:
+            return None
+        return {
+            "observed": data.observed,
+            "station_latitude": data.latitude,
+            "station_longitude": data.longitude,
         }
