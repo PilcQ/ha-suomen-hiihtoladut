@@ -189,21 +189,33 @@ class FmiWeatherCoordinator(DataUpdateCoordinator[FmiWeather | None]):
     """Poll FMI for the area's weather."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, session: ClientSession, place: str
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        session: ClientSession,
+        places: list[str],
     ) -> None:
         """Set up the coordinator."""
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
-            name=f"hiihtoladut_weather_{place}",
+            name=f"hiihtoladut_weather_{places[0]}",
             update_interval=SCAN_INTERVAL,
         )
         self._session = session
-        self.place = place
+        # FMI knows e.g. "Hyvinkää" but not "hyvinkaa": try names in order and
+        # remember the first one that FMI recognises.
+        self.places = places
+        self.place: str | None = None
 
     async def _async_update_data(self) -> FmiWeather | None:
+        candidates = [self.place] if self.place else self.places
         try:
-            return await async_fetch_weather(self._session, self.place)
+            for place in candidates:
+                if (data := await async_fetch_weather(self._session, place)) is not None:
+                    self.place = place
+                    return data
         except FmiWeatherError as err:
             raise UpdateFailed(str(err)) from err
+        return None

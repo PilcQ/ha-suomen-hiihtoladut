@@ -75,8 +75,6 @@ title: Lähiladut
 entities:
   - sensor.puijon_ensilumenlatu_1_5_km_status
   - sensor.malmin_lentokentan_latu_5_1_km_status
-snow_entity: sensor.kuopio_snow_depth
-weather_entity: weather.kuopio
 show_notes: true
 ```
 
@@ -84,8 +82,8 @@ show_notes: true
 | --- | --- |
 | `entities` | **Required.** Status sensors of the trails to show |
 | `title` | Card title (default "Hiihtoladut" / "Ski trails") |
-| `snow_entity` | Snow depth sensor shown in the header |
-| `weather_entity` | Weather entity whose symbol and temperature are shown in the header (any weather entity works) |
+| `snow_entity` | Snow depth sensor shown in the header (default: the first trail's area) |
+| `weather_entity` | Weather entity shown in the header (default: the first trail's area; any weather entity works) |
 | `show_notes` | Show maintenance notes (default `true`) |
 
 The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history.

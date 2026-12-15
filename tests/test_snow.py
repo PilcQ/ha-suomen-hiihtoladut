@@ -81,6 +81,10 @@ async def test_snow_sensor(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
 
     state = hass.states.get("sensor.riihimaki_snow_depth")
     assert state.state == "6.0"
+    # Trail sensors point the card to the area's weather and snow depth.
+    trail = hass.states.get("sensor.peltosaari_5_km_status")
+    assert trail.attributes["area_snow_entity"] == "sensor.riihimaki_snow_depth"
+    assert trail.attributes["area_weather_entity"] == "weather.riihimaki"
     assert state.attributes["unit_of_measurement"] == "cm"
     assert state.attributes["observed"] == datetime(2026, 12, 15, 6, tzinfo=UTC)
 
@@ -101,3 +105,34 @@ async def test_snow_failure_does_not_block_trails(
     await hass.async_block_till_done()
     assert hass.states.get("sensor.peltosaari_5_km_status").state == "groomed"
     assert hass.states.get("sensor.riihimaki_snow_depth").state == "unavailable"
+
+
+def test_fmi_places() -> None:
+    from custom_components.hiihtoladut import fmi_places
+
+    assert fmi_places("Hyvinkää", "hyvinkaa") == ["Hyvinkää", "hyvinkaa"]
+    assert fmi_places("Sotkamo Vuokatti", "sotkamo") == ["Sotkamo Vuokatti", "sotkamo", "Sotkamo"]
+    assert fmi_places("Hyrynsalmi-Puolanka", "hyrynspuolanka") == [
+        "Hyrynsalmi-Puolanka",
+        "hyrynspuolanka",
+        "Hyrynsalmi",
+    ]
+    assert fmi_places(None, "espoo") == ["espoo"]
+
+
+async def test_place_fallback(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    from custom_components.hiihtoladut.snow import SnowDepthCoordinator
+
+    no_location = (FIXTURES / "fmi_no_location.xml").read_text(encoding="utf-8")
+    aioclient_mock.get(
+        FMI_WFS_URL, params={"place": "Sotkamo Vuokatti"}, status=400, text=no_location
+    )
+    aioclient_mock.get(FMI_WFS_URL, params={"place": "sotkamo"}, text=SNOW_XML)
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    coordinator = SnowDepthCoordinator(
+        hass, entry, async_get_clientsession(hass), ["Sotkamo Vuokatti", "sotkamo"]
+    )
+    await coordinator.async_refresh()
+    assert coordinator.data.depth_cm == 6.0
+    assert coordinator.place == "sotkamo"

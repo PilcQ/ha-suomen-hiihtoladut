@@ -6,10 +6,10 @@
  *   title: Lähiladut            # optional
  *   entities:                   # status sensors of the integration
  *     - sensor.puijon_ensilumenlatu_1_5_km_status
- *   snow_entity: sensor.kuopio_snow_depth   # optional
- *   weather_entity: weather.kuopio          # optional
+ *   snow_entity: sensor.kuopio_snow_depth   # optional, found automatically
+ *   weather_entity: weather.kuopio          # optional, found automatically
  */
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.3.1";
 
 const TEXT = {
   fi: {
@@ -102,19 +102,23 @@ class HiihtoladutCard extends HTMLElement {
   }
 
   static getStubConfig(hass) {
-    const states = Object.values(hass.states);
-    const trails = states
+    // Weather and snow depth come from the trails' own area automatically.
+    const trails = Object.values(hass.states)
       .filter((s) => s.entity_id.startsWith("sensor.") && s.entity_id.endsWith("_status") && "last_groomed" in s.attributes)
       .slice(0, 3)
       .map((s) => s.entity_id);
-    const snow = states.find((s) => s.entity_id.startsWith("sensor.") && s.entity_id.endsWith("_snow_depth"));
-    const weather = states.find((s) => s.entity_id.startsWith("weather.") && String(s.attributes.attribution || "").includes("Ilmatieteen"));
-    return {
-      entities: trails,
-      ...(snow ? { snow_entity: snow.entity_id } : {}),
-      ...(weather ? { weather_entity: weather.entity_id } : {}),
-      show_notes: true,
-    };
+    return { entities: trails, show_notes: true };
+  }
+
+  _area(kind) {
+    // Explicit config wins; otherwise use the area of the first trail that has one.
+    const configured = this._config?.[`${kind}_entity`];
+    if (configured) return configured;
+    for (const id of this._config?.entities || []) {
+      const hint = this._hass?.states[id]?.attributes?.[`area_${kind}_entity`];
+      if (hint) return hint;
+    }
+    return undefined;
   }
 
   setConfig(config) {
@@ -127,7 +131,10 @@ class HiihtoladutCard extends HTMLElement {
   }
 
   set hass(hass) {
-    const ids = [...(this._config?.entities || []), this._config?.snow_entity, this._config?.weather_entity].filter(Boolean);
+    const prev = this._hass;
+    this._hass = hass;
+    const ids = [...(this._config?.entities || []), this._area("snow"), this._area("weather")].filter(Boolean);
+    this._hass = prev;
     const changed = !this._hass || ids.some((id) => this._hass.states[id] !== hass.states[id]) || this._hass.language !== hass.language;
     this._hass = hass;
     if (changed) this._render();
@@ -187,17 +194,19 @@ class HiihtoladutCard extends HTMLElement {
   _render() {
     if (!this.shadowRoot || !this._config || !this._hass) return;
     const t = TEXT[lang(this._hass)];
-    const snow = this._config.snow_entity && this._hass.states[this._config.snow_entity];
+    const snowId = this._area("snow");
+    const weatherId = this._area("weather");
+    const snow = snowId && this._hass.states[snowId];
     const snowHtml = snow && !["unavailable", "unknown"].includes(snow.state)
       ? `<div class="snow"><ha-icon icon="mdi:snowflake-variant"></ha-icon>${esc(t.snow)} <b>${esc(Math.round(Number(snow.state)))} cm</b></div>`
       : "";
-    const w = this._config.weather_entity && this._hass.states[this._config.weather_entity];
+    const w = weatherId && this._hass.states[weatherId];
     const wOk = w && !["unavailable", "unknown"].includes(w.state);
     const temp = wOk && w.attributes.temperature != null ? Math.round(Number(w.attributes.temperature)) : null;
     const weatherHtml = wOk
       ? `<div class="pill weather" title="${esc(w.state)}"><ha-icon icon="${WEATHER_ICON[w.state] || "mdi:weather-cloudy"}"></ha-icon>${temp != null ? `<b>${temp}</b><sup>${esc(w.attributes.temperature_unit || "°C")}</sup>` : ""}</div>`
       : "";
-    const stamps = [...this._config.entities, this._config.weather_entity]
+    const stamps = [...this._config.entities, weatherId]
       .map((id) => this._hass.states[id]?.last_updated).filter(Boolean).map((d) => new Date(d).getTime());
     const updated = stamps.length ? ageText(new Date(Math.max(...stamps)).toISOString(), t).text : null;
     const source = wOk ? String(w.attributes.attribution || "").replace(/^Sää:\s*/, "").replace(/\s*\(CC BY 4\.0\)/, "") : "";

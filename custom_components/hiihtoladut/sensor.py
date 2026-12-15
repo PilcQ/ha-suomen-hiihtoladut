@@ -14,7 +14,8 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import UnitOfLength
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -127,7 +128,39 @@ class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
             "condition": trail.condition,
             "notes": trail.notes,
             **{k: v for k, v in trail.extra.items() if v is not None},
+            **self._area_entities(),
         }
+
+    async def async_added_to_hass(self) -> None:
+        """Refresh the area entity hints once the area entities are registered."""
+        await super().async_added_to_hass()
+        self._area_hints = self._area_entities()
+        self.async_on_remove(
+            self.hass.bus.async_listen(
+                er.EVENT_ENTITY_REGISTRY_UPDATED, self._async_registry_updated
+            )
+        )
+
+    @callback
+    def _async_registry_updated(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        if event.data["action"] == "update":
+            return
+        hints = self._area_entities()
+        if hints != getattr(self, "_area_hints", None):
+            self._area_hints = hints
+            self.async_write_ha_state()
+
+    def _area_entities(self) -> dict[str, str]:
+        """Entity ids of the area's weather and snow depth, for the card."""
+        registry = er.async_get(self.hass)
+        uid = self.coordinator.config_entry.unique_id
+        found = {
+            "area_weather_entity": registry.async_get_entity_id(
+                "weather", DOMAIN, f"{uid}_weather"
+            ),
+            "area_snow_entity": registry.async_get_entity_id("sensor", DOMAIN, f"{uid}_snow_depth"),
+        }
+        return {k: v for k, v in found.items() if v}
 
 
 class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):

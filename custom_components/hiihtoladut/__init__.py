@@ -14,7 +14,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import CONF_AREA, CONF_PROVIDER, DOMAIN
+from .const import CONF_AREA, CONF_AREA_NAME, CONF_PROVIDER, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
 from .fmi_weather import FmiWeatherCoordinator
 from .providers import get_provider
@@ -42,6 +42,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+def fmi_places(name: str | None, area_id: str) -> list[str]:
+    """Place names to try with FMI, most specific first.
+
+    Area ids such as "hyvinkaa" lack the umlauts FMI needs, and names such as
+    "Sotkamo Vuokatti" are not municipalities, so also try the first word.
+    """
+    candidates = [name, area_id]
+    if name:
+        candidates.append(name.replace("-", " ").split()[0])
+    return list(dict.fromkeys(c for c in candidates if c))
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> bool:
     """Set up a trail area from a config entry."""
     session = async_get_clientsession(hass)
@@ -50,9 +62,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) 
     await coordinator.async_config_entry_first_refresh()
 
     # Snow depth and weather are a bonus: their failure must never block the trails.
-    place = entry.data[CONF_AREA]
-    coordinator.snow = SnowDepthCoordinator(hass, entry, session, place)
-    coordinator.weather = FmiWeatherCoordinator(hass, entry, session, place)
+    places = fmi_places(entry.data.get(CONF_AREA_NAME), entry.data[CONF_AREA])
+    coordinator.snow = SnowDepthCoordinator(hass, entry, session, places)
+    coordinator.weather = FmiWeatherCoordinator(hass, entry, session, places)
     await asyncio.gather(coordinator.snow.async_refresh(), coordinator.weather.async_refresh())
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
