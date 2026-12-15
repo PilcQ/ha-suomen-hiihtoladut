@@ -1,5 +1,12 @@
 # Suomen hiihtoladut for Home Assistant
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/dark_logo.png">
+    <img src="images/logo.png" alt="Suomen hiihtoladut" width="480">
+  </picture>
+</p>
+
 [![Validate](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/validate.yml/badge.svg)](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/validate.yml)
 [![Tests](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/tests.yml/badge.svg)](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/tests.yml)
 [![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)
