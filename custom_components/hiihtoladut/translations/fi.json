@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Valitse tietolähde",
+        "description": "Valitse palvelu, jota kuntasi käyttää latutiedoissa.",
+        "data": {
+          "provider": "Tietolähde"
+        }
+      },
+      "area": {
+        "title": "Valitse alue",
+        "description": "Palvelun {provider} kunnat ja hiihtokeskukset.",
+        "data": {
+          "area": "Kunta tai hiihtokeskus"
+        }
+      },
+      "trails": {
+        "title": "Valitse ladut",
+        "description": "Rastita seurattavat ladut alueelta {area}.",
+        "data": {
+          "trails": "Ladut"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Tietolähteeseen ei saatu yhteyttä.",
+      "no_trails": "Alueella ei ole nyt latuja.",
+      "no_selection": "Valitse vähintään yksi latu."
+    },
+    "abort": {
+      "already_configured": "Tämä alue on jo lisätty.",
+      "cannot_connect": "Tietolähteeseen ei saatu yhteyttä.",
+      "no_providers": "Tietolähteitä ei ole vielä saatavilla."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Latuasetukset",
+        "data": {
+          "trails": "Ladut",
+          "scan_interval": "Päivitysväli"
+        },
+        "data_description": {
+          "scan_interval": "Kuinka usein tiedot haetaan. Pidä väli maltillisena palvelun säästämiseksi."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Tila",
+        "state": {
+          "groomed": "Kunnostettu",
+          "open": "Avoinna",
+          "closed": "Suljettu",
+          "unknown": "Tuntematon"
+        },
+        "state_attributes": {
+          "last_groomed": {
+            "name": "Viimeksi kunnostettu"
+          },
+          "style": {
+            "name": "Hiihtotapa",
+            "state": {
+              "classic": "Perinteinen",
+              "freestyle": "Vapaa",
+              "both": "Perinteinen ja vapaa",
+              "unknown": "Tuntematon"
+            }
+          },
+          "length_km": {
+            "name": "Pituus"
+          },
+          "lit": {
+            "name": "Valaistu"
+          },
+          "condition": {
+            "name": "Kunto"
+          },
+          "notes": {
+            "name": "Huomiot"
+          }
+        }
+      },
+      "last_groomed": {
+        "name": "Viimeksi kunnostettu"
+      }
+    }
+  }
+}

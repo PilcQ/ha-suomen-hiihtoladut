@@ -1,0 +1,95 @@
+# Suomen hiihtoladut for Home Assistant
+
+[![Validate](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/validate.yml/badge.svg)](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/validate.yml)
+[![Tests](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/tests.yml/badge.svg)](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/tests.yml)
+[![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)
+[![Release](https://img.shields.io/github/v/release/PilcQ/ha-suomen-hiihtoladut)](https://github.com/PilcQ/ha-suomen-hiihtoladut/releases)
+[![License](https://img.shields.io/github/license/PilcQ/ha-suomen-hiihtoladut)](LICENSE)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.11%2B-blue.svg?logo=homeassistant)](https://www.home-assistant.io/)
+[![Installations](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=installations&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.hiihtoladut.total)](https://analytics.home-assistant.io/)
+[![Last commit](https://img.shields.io/github/last-commit/PilcQ/ha-suomen-hiihtoladut)](https://github.com/PilcQ/ha-suomen-hiihtoladut/commits/main)
+[![Issues](https://img.shields.io/github/issues/PilcQ/ha-suomen-hiihtoladut)](https://github.com/PilcQ/ha-suomen-hiihtoladut/issues)
+[![Stars](https://img.shields.io/github/stars/PilcQ/ha-suomen-hiihtoladut?style=flat)](https://github.com/PilcQ/ha-suomen-hiihtoladut/stargazers)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
+
+Follow the condition of Finnish cross-country ski trails in Home Assistant: is the trail open, when was it last groomed, and which style it is groomed for. Get a notification on your phone as soon as your local trail has been groomed.
+
+> **Suomeksi:** Integraatio tuo kotikuntasi latujen kunnon ja viimeisimmän kunnostusajan Home Assistantiin, jotta saat ilmoituksen heti, kun lähilatu on ajettu.
+
+## Data sources
+
+The integration is modular: every data source is a provider behind one shared interface.
+
+| Source | Coverage | Status |
+| --- | --- | --- |
+| Ulkoliikunta.fi / Palvelukartta API | Helsinki region | Planned |
+| Fluent Outdoors | Dozens of municipalities and resorts | Planned |
+| Municipal map services (e.g. Riihimäki) | Single municipalities | Planned |
+| Finnish Meteorological Institute | Snow depth near the trail | Planned |
+
+Data is fetched straight from each source, by default every 30 minutes, so the services are not loaded needlessly.
+
+## Entities
+
+Each followed trail becomes a device with these sensors:
+
+| Sensor | Description |
+| --- | --- |
+| Status | `groomed`, `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `notes` |
+| Last groomed | Timestamp of the latest grooming, ready for automations |
+
+### Example automation
+
+```yaml
+automation:
+  - alias: "Local trail groomed"
+    triggers:
+      - trigger: state
+        entity_id: sensor.paloheina_5_km_last_groomed
+    actions:
+      - action: notify.mobile_app_phone
+        data:
+          message: "The trail was groomed at {{ trigger.to_state.state | as_timestamp | timestamp_custom('%H:%M') }}"
+```
+
+## Installation
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)
+
+1. Click the button above, or in Home Assistant go to **Settings → Marketplace** and search for **Suomen hiihtoladut**.
+2. Install the integration.
+3. Go to **Settings → Devices & services → Add integration** and pick **Suomen hiihtoladut**, or click:
+
+   [![Open your Home Assistant instance and start setting up the integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hiihtoladut)
+
+4. Choose the data source, your municipality or resort, and tick the trails you want to follow.
+
+You can change the followed trails and the update interval later from the integration's **Configure** menu.
+
+### Manual installation
+
+Copy `custom_components/hiihtoladut` into your Home Assistant `config/custom_components/` folder and restart Home Assistant.
+
+## Development
+
+```bash
+pip install -r requirements_test.txt
+pytest
+ruff check . && ruff format --check .
+```
+
+A new data source is a class that subclasses `TrailProvider` in `custom_components/hiihtoladut/providers/` and is registered with `@register`. Pull requests for new municipalities are welcome.
+
+## Disclaimer
+
+This is a community project. It is not affiliated with the municipalities or the services whose data it reads. Trail data is only as up to date as the source.
+
+## Support
+
+If you run into a problem or want support for your municipality, please [open an issue](https://github.com/PilcQ/ha-suomen-hiihtoladut/issues).
+
+If this integration is useful to you, you can support its development:
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pilcq-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/pilcq)
+
+<a href="https://www.buymeacoffee.com/pilcq"><img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=☕&slug=pilcq&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a coffee" /></a>

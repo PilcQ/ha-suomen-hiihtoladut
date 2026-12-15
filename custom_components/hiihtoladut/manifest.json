@@ -1,0 +1,13 @@
+{
+  "domain": "hiihtoladut",
+  "name": "Suomen hiihtoladut",
+  "codeowners": ["@PilcQ"],
+  "config_flow": true,
+  "connectivity": ["cloud"],
+  "documentation": "https://github.com/PilcQ/ha-suomen-hiihtoladut",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/PilcQ/ha-suomen-hiihtoladut/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

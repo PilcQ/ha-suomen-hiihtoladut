@@ -1,0 +1,14 @@
+name: Request a municipality or resort
+description: Ask for support for a new area or data source
+labels: [enhancement]
+body:
+  - type: input
+    id: area
+    attributes:
+      label: Municipality or resort
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Link to the area's own trail map

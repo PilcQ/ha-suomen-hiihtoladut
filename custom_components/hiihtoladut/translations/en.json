@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose data source",
+        "description": "Pick the service your municipality uses for ski trail status.",
+        "data": {
+          "provider": "Data source"
+        }
+      },
+      "area": {
+        "title": "Choose area",
+        "description": "Municipalities and resorts available from {provider}.",
+        "data": {
+          "area": "Municipality or resort"
+        }
+      },
+      "trails": {
+        "title": "Choose trails",
+        "description": "Tick the trails in {area} you want to follow.",
+        "data": {
+          "trails": "Trails"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the data source.",
+      "no_trails": "This area has no trails right now.",
+      "no_selection": "Pick at least one trail."
+    },
+    "abort": {
+      "already_configured": "This area is already set up.",
+      "cannot_connect": "Could not reach the data source.",
+      "no_providers": "No data sources are available yet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Trail options",
+        "data": {
+          "trails": "Trails",
+          "scan_interval": "Update interval"
+        },
+        "data_description": {
+          "scan_interval": "How often the source is polled. Keep it moderate to spare the service."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "groomed": "Groomed",
+          "open": "Open",
+          "closed": "Closed",
+          "unknown": "Unknown"
+        },
+        "state_attributes": {
+          "last_groomed": {
+            "name": "Last groomed"
+          },
+          "style": {
+            "name": "Style",
+            "state": {
+              "classic": "Classic",
+              "freestyle": "Freestyle",
+              "both": "Classic and freestyle",
+              "unknown": "Unknown"
+            }
+          },
+          "length_km": {
+            "name": "Length"
+          },
+          "lit": {
+            "name": "Lit"
+          },
+          "condition": {
+            "name": "Condition"
+          },
+          "notes": {
+            "name": "Notes"
+          }
+        }
+      },
+      "last_groomed": {
+        "name": "Last groomed"
+      }
+    }
+  }
+}
