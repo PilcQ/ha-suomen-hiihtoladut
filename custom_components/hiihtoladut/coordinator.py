@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import CONF_AREA, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
+from .fmi_weather import FmiWeatherCoordinator
 from .providers import ProviderError, Trail, TrailProvider
 from .snow import SnowDepthCoordinator
 
@@ -41,6 +42,7 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
         self.provider = provider
         self.area_id: str = entry.data[CONF_AREA]
         self.snow: SnowDepthCoordinator | None = None
+        self.weather: FmiWeatherCoordinator | None = None
 
     async def _async_update_data(self) -> dict[str, Trail]:
         try:

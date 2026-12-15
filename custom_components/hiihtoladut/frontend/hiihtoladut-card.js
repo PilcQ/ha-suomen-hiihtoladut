@@ -7,8 +7,9 @@
  *   entities:                   # status sensors of the integration
  *     - sensor.puijon_ensilumenlatu_1_5_km_status
  *   snow_entity: sensor.kuopio_snow_depth   # optional
+ *   weather_entity: weather.kuopio          # optional
  */
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.3.0";
 
 const TEXT = {
   fi: {
@@ -20,7 +21,8 @@ const TEXT = {
     pick: "Valitse vähintään yksi latu (Tila-sensori).",
     missing: "Entiteettiä ei löydy",
     f_title: "Otsikko", f_entities: "Ladut (Tila-sensorit)", f_snow: "Lumensyvyys (valinnainen)",
-    f_notes: "Näytä huomiot",
+    f_notes: "Näytä huomiot", f_weather: "Sää (valinnainen)",
+    updated: "Päivitetty", weather_by: "Sää",
   },
   en: {
     groomed: "Groomed", open: "Open", closed: "Closed", unknown: "Unknown",
@@ -31,7 +33,8 @@ const TEXT = {
     pick: "Pick at least one trail (Status sensor).",
     missing: "Entity not found",
     f_title: "Title", f_entities: "Trails (Status sensors)", f_snow: "Snow depth (optional)",
-    f_notes: "Show notes",
+    f_notes: "Show notes", f_weather: "Weather (optional)",
+    updated: "Updated", weather_by: "Weather",
   },
 };
 
@@ -49,6 +52,15 @@ const AGE = [
   { hours: 48, color: "#2d8cf0" },
   { hours: Infinity, color: "#8a94a6" },
 ];
+
+const WEATHER_ICON = {
+  "clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", exceptional: "mdi:alert-circle-outline",
+  fog: "mdi:weather-fog", hail: "mdi:weather-hail", lightning: "mdi:weather-lightning",
+  "lightning-rainy": "mdi:weather-lightning-rainy", partlycloudy: "mdi:weather-partly-cloudy",
+  pouring: "mdi:weather-pouring", rainy: "mdi:weather-rainy", snowy: "mdi:weather-snowy",
+  "snowy-rainy": "mdi:weather-snowy-rainy", sunny: "mdi:weather-sunny", windy: "mdi:weather-windy",
+  "windy-variant": "mdi:weather-windy-variant",
+};
 
 const lang = (hass) => ((hass && hass.language) || "en").startsWith("fi") ? "fi" : "en";
 
@@ -79,11 +91,12 @@ class HiihtoladutCard extends HTMLElement {
           selector: { entity: { multiple: true, filter: { integration: "hiihtoladut", domain: "sensor", device_class: "enum" } } },
         },
         { name: "snow_entity", selector: { entity: { filter: { integration: "hiihtoladut", device_class: "distance" } } } },
+        { name: "weather_entity", selector: { entity: { domain: "weather" } } },
         { name: "show_notes", selector: { boolean: {} } },
       ],
       computeLabel: (s) => {
         const t = TEXT[lang(document.querySelector("home-assistant")?.hass)];
-        return { title: t.f_title, entities: t.f_entities, snow_entity: t.f_snow, show_notes: t.f_notes }[s.name];
+        return { title: t.f_title, entities: t.f_entities, snow_entity: t.f_snow, weather_entity: t.f_weather, show_notes: t.f_notes }[s.name];
       },
     };
   }
@@ -95,7 +108,13 @@ class HiihtoladutCard extends HTMLElement {
       .slice(0, 3)
       .map((s) => s.entity_id);
     const snow = states.find((s) => s.entity_id.startsWith("sensor.") && s.entity_id.endsWith("_snow_depth"));
-    return { entities: trails, ...(snow ? { snow_entity: snow.entity_id } : {}), show_notes: true };
+    const weather = states.find((s) => s.entity_id.startsWith("weather.") && String(s.attributes.attribution || "").includes("Ilmatieteen"));
+    return {
+      entities: trails,
+      ...(snow ? { snow_entity: snow.entity_id } : {}),
+      ...(weather ? { weather_entity: weather.entity_id } : {}),
+      show_notes: true,
+    };
   }
 
   setConfig(config) {
@@ -108,7 +127,7 @@ class HiihtoladutCard extends HTMLElement {
   }
 
   set hass(hass) {
-    const ids = [...(this._config?.entities || []), this._config?.snow_entity].filter(Boolean);
+    const ids = [...(this._config?.entities || []), this._config?.snow_entity, this._config?.weather_entity].filter(Boolean);
     const changed = !this._hass || ids.some((id) => this._hass.states[id] !== hass.states[id]) || this._hass.language !== hass.language;
     this._hass = hass;
     if (changed) this._render();
@@ -172,6 +191,17 @@ class HiihtoladutCard extends HTMLElement {
     const snowHtml = snow && !["unavailable", "unknown"].includes(snow.state)
       ? `<div class="snow"><ha-icon icon="mdi:snowflake-variant"></ha-icon>${esc(t.snow)} <b>${esc(Math.round(Number(snow.state)))} cm</b></div>`
       : "";
+    const w = this._config.weather_entity && this._hass.states[this._config.weather_entity];
+    const wOk = w && !["unavailable", "unknown"].includes(w.state);
+    const temp = wOk && w.attributes.temperature != null ? Math.round(Number(w.attributes.temperature)) : null;
+    const weatherHtml = wOk
+      ? `<div class="pill weather" title="${esc(w.state)}"><ha-icon icon="${WEATHER_ICON[w.state] || "mdi:weather-cloudy"}"></ha-icon>${temp != null ? `<b>${temp}</b><sup>${esc(w.attributes.temperature_unit || "°C")}</sup>` : ""}</div>`
+      : "";
+    const stamps = [...this._config.entities, this._config.weather_entity]
+      .map((id) => this._hass.states[id]?.last_updated).filter(Boolean).map((d) => new Date(d).getTime());
+    const updated = stamps.length ? ageText(new Date(Math.max(...stamps)).toISOString(), t).text : null;
+    const source = wOk ? String(w.attributes.attribution || "").replace(/^Sää:\s*/, "").replace(/\s*\(CC BY 4\.0\)/, "") : "";
+    const footer = [updated ? `${t.updated} ${updated}` : "", source ? `${t.weather_by}: ${source}` : ""].filter(Boolean).join(" · ");
     const title = this._config.title ?? t.title;
     this.shadowRoot.innerHTML = `
       <style>
@@ -188,6 +218,11 @@ class HiihtoladutCard extends HTMLElement {
         .htop { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; z-index: 1; }
         .title { font-size: 1.25rem; font-weight: 600; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
         .title ha-icon { --mdc-icon-size: 22px; color: #ffd65c; }
+        .pills { display: flex; gap: 6px; align-items: center; }
+        .pill.weather { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.16); border-radius: 999px; padding: 3px 10px; font-size: 1rem; white-space: nowrap; }
+        .pill.weather ha-icon { --mdc-icon-size: 20px; }
+        .pill.weather sup { font-size: .65rem; margin-left: -2px; }
+        .footer { padding: 2px 16px 12px; font-size: .75rem; color: var(--secondary-text-color); }
         .snow { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.16); border-radius: 999px; padding: 4px 10px; font-size: .85rem; white-space: nowrap; }
         .snow ha-icon { --mdc-icon-size: 16px; }
         .rows { padding: 4px 8px 8px; position: relative; z-index: 1; }
@@ -215,10 +250,11 @@ class HiihtoladutCard extends HTMLElement {
         <div class="header">
           <div class="htop">
             <div class="title"><ha-icon icon="mdi:ski-cross-country"></ha-icon>${esc(title)}</div>
-            ${snowHtml}
+            <div class="pills">${weatherHtml}${snowHtml}</div>
           </div>
         </div>
         <div class="rows">${this._config.entities.map((id) => this._row(id, t)).join("")}</div>
+        ${footer ? `<div class="footer">${esc(footer)}</div>` : ""}
       </ha-card>`;
     this.shadowRoot.querySelectorAll(".row[data-entity]").forEach((el) => {
       const open = () => this._moreInfo(el.dataset.entity);
@@ -234,7 +270,7 @@ if (!customElements.get("hiihtoladut-card")) {
   window.customCards.push({
     type: "hiihtoladut-card",
     name: "Suomen hiihtoladut",
-    description: "Ski trail status, last grooming and snow depth.",
+    description: "Ski trail status, last grooming, weather and snow depth.",
     preview: true,
     documentationURL: "https://github.com/PilcQ/ha-suomen-hiihtoladut#dashboard-card",
   });

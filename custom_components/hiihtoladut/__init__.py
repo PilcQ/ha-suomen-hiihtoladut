@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from homeassistant.components.frontend import add_extra_js_url
@@ -15,10 +16,11 @@ from homeassistant.loader import async_get_integration
 
 from .const import CONF_AREA, CONF_PROVIDER, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
+from .fmi_weather import FmiWeatherCoordinator
 from .providers import get_provider
 from .snow import SnowDepthCoordinator
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.WEATHER]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 CARD_URL = "/hiihtoladut/hiihtoladut-card.js"
@@ -47,10 +49,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) 
     coordinator = HiihtoladutCoordinator(hass, entry, provider)
     await coordinator.async_config_entry_first_refresh()
 
-    # Snow depth is a bonus: its failure must never block the trails.
+    # Snow depth and weather are a bonus: their failure must never block the trails.
     place = entry.data[CONF_AREA]
     coordinator.snow = SnowDepthCoordinator(hass, entry, session, place)
-    await coordinator.snow.async_refresh()
+    coordinator.weather = FmiWeatherCoordinator(hass, entry, session, place)
+    await asyncio.gather(coordinator.snow.async_refresh(), coordinator.weather.async_refresh())
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
