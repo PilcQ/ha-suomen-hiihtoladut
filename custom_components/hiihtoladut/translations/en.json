@@ -49,6 +49,23 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "in_use": {
+        "name": "In use",
+        "state": {
+          "on": "In use",
+          "off": "Not in use"
+        },
+        "state_attributes": {
+          "open_km": {
+            "name": "Open km"
+          },
+          "length_km": {
+            "name": "Length"
+          }
+        }
+      }
+    },
     "sensor": {
       "status": {
         "name": "Status",
@@ -95,6 +112,15 @@
               "gps": "GPS",
               "manual": "Manual entry"
             }
+          },
+          "open_km": {
+            "name": "Open km"
+          },
+          "segments": {
+            "name": "Segments"
+          },
+          "segments_open": {
+            "name": "Segments in use"
           }
         }
       },
@@ -112,6 +138,23 @@
           },
           "station_longitude": {
             "name": "Station longitude"
+          }
+        }
+      },
+      "open_km": {
+        "name": "Open km"
+      },
+      "last_opened": {
+        "name": "Last opened"
+      },
+      "area_open_km": {
+        "name": "Trails open km",
+        "state_attributes": {
+          "trails_open": {
+            "name": "Trails open"
+          },
+          "trails_total": {
+            "name": "Trails followed"
           }
         }
       }

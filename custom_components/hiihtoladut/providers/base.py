@@ -55,7 +55,25 @@ class Trail:
     condition: str | None = None
     notes: str | None = None
     url: str | None = None
+    #: Kilometres in use now, when the source reports status per segment.
+    open_km: float | None = None
     extra: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def is_open(self) -> bool | None:
+        """True when skiable, False when closed, None when not known."""
+        if self.status is TrailStatus.UNKNOWN:
+            return None
+        return self.status is not TrailStatus.CLOSED
+
+    @property
+    def km_open(self) -> float | None:
+        """Open kilometres, falling back to the whole length of an open trail."""
+        if self.open_km is not None:
+            return self.open_km
+        if self.is_open is None or self.length_km is None:
+            return None
+        return self.length_km if self.is_open else 0.0
 
 
 class ProviderError(Exception):
@@ -85,6 +103,8 @@ class TrailProvider(ABC):
     key: str
     #: Human readable name shown in the config flow.
     name: str
+    #: Polling interval suited to the source, unless the user picks one.
+    default_scan_interval: timedelta | None = None
 
     def __init__(self, session: ClientSession) -> None:
         """Store the shared HTTP session."""
@@ -97,6 +117,15 @@ class TrailProvider(ABC):
                 resp.raise_for_status()
                 return await resp.json(content_type=None)
         except (ClientError, TimeoutError, ValueError) as err:
+            raise ProviderError(f"{self.name}: request to {url} failed: {err}") from err
+
+    async def _get_text(self, url: str, params: dict[str, str] | None = None) -> str:
+        """GET a text document (XML), turning every failure into ProviderError."""
+        try:
+            async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
+                resp.raise_for_status()
+                return await resp.text()
+        except (ClientError, TimeoutError, UnicodeDecodeError) as err:
             raise ProviderError(f"{self.name}: request to {url} failed: {err}") from err
 
     @abstractmethod

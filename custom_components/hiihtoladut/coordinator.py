@@ -37,7 +37,11 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(minutes=minutes) if minutes else DEFAULT_SCAN_INTERVAL,
+            update_interval=(
+                timedelta(minutes=minutes)
+                if minutes
+                else provider.default_scan_interval or DEFAULT_SCAN_INTERVAL
+            ),
         )
         self.provider = provider
         self.area_id: str = entry.data[CONF_AREA]

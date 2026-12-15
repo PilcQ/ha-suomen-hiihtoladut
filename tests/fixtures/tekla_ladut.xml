@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="utf-8"?>
+<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml" xmlns:ogc="http://www.opengis.net/ogc" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:GIS="http://www.tekla.com/schemas/GIS" xmlns="http://www.tekla.com/schemas/GIS">
+ <gml:boundedBy>
+  <gml:Box srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+   <gml:coordinates>25482925.363,6734333.054 25491499.075,6738588.701</gml:coordinates>
+  </gml:Box>
+ </gml:boundedBy>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Vahteriston ulkoilureitti/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489452.444,6735487.686 25489443.133,6735506.941</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_yhdyslatu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan ulkoilureitti/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483613.434,6735901.753 25483569.079,6735861.246</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Varuskunnan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489880.245,6738367.495 25489864.040,6738364.339</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_yhdyslatu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan ulkoilureitti/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483418.279,6735731.888 25483406.027,6735720.895</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Tykkilatu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483504.714,6734924.844 25483488.870,6734941.801</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_yhdyslatu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan ulkoilureitti/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483569.079,6735861.246 25483523.137,6735821.968</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Vahteriston ulkoilureitti/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25490516.602,6734438.139 25490555.348,6734436.899</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Varuskunnan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489622.975,6738549.762 25489638.606,6738558.365</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Vahteriston ulkoilureitti/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489437.273,6734465.319 25489428.905,6734452.252</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Varuskunnan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489553.281,6738576.576 25489564.323,6738571.842</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Tykkilatu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483506.440,6734840.478 25483499.885,6734834.383</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Tykkilatu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483458.320,6734854.369 25483423.343,6734893.549</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483021.577,6734760.874 25483043.001,6734754.093</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483517.191,6734660.132 25483525.960,6734668.651</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Riuttan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483061.919,6734959.177 25483049.892,6734973.084</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Varuskunnan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489270.639,6737812.924 25489276.107,6737817.086</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Varuskunnan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489325.282,6737860.044 25489330.295,6737868.302</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Varuskunnan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489211.288,6737799.912 25489202.529,6737798.559</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Tykkilatu</GIS:Laji>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483487.138,6734939.471 25483490.860,6734938.537</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Tykkilatu</GIS:Laji>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483477.141,6734934.159 25483480.736,6734938.218</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Hakukohdetyyppi>Hiihtoladut</GIS:Hakukohdetyyppi>
+    <GIS:Nimi>Varuskunnan kuntorata/latu</GIS:Nimi>
+    <GIS:Kentantila>Käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25489097.602,6738041.718 25489143.438,6738044.603</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Valaistu_latu</GIS:Laji>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25490043.827,6738466.689 25490116.487,6738438.531</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+<gml:featureMember>
+  <GIS:Ladut>
+    <GIS:Laji>t_Siirtymalatu</GIS:Laji>
+    <GIS:Kentantila>Ei käytössä</GIS:Kentantila>
+    <GIS:Geometry>
+      <gml:LineString srsName="http://www.opengis.net/gml/srs/epsg.xml#3879">
+        <gml:coordinates>25483541.659,6734892.596 25483548.018,6734902.126</gml:coordinates>
+      </gml:LineString>
+    </GIS:Geometry>
+  </GIS:Ladut>
+</gml:featureMember>
+</wfs:FeatureCollection>

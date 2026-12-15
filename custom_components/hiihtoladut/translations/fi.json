@@ -49,6 +49,23 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "in_use": {
+        "name": "Käytössä",
+        "state": {
+          "on": "Käytössä",
+          "off": "Ei käytössä"
+        },
+        "state_attributes": {
+          "open_km": {
+            "name": "Avoinna km"
+          },
+          "length_km": {
+            "name": "Pituus"
+          }
+        }
+      }
+    },
     "sensor": {
       "status": {
         "name": "Tila",
@@ -95,6 +112,15 @@
               "gps": "GPS",
               "manual": "Käsin kirjattu"
             }
+          },
+          "open_km": {
+            "name": "Avoinna km"
+          },
+          "segments": {
+            "name": "Osuuksia"
+          },
+          "segments_open": {
+            "name": "Osuuksia käytössä"
           }
         }
       },
@@ -112,6 +138,23 @@
           },
           "station_longitude": {
             "name": "Aseman pituusaste"
+          }
+        }
+      },
+      "open_km": {
+        "name": "Avoinna km"
+      },
+      "last_opened": {
+        "name": "Avattu viimeksi"
+      },
+      "area_open_km": {
+        "name": "Latuja avoinna km",
+        "state_attributes": {
+          "trails_open": {
+            "name": "Latuja auki"
+          },
+          "trails_total": {
+            "name": "Latuja seurannassa"
           }
         }
       }

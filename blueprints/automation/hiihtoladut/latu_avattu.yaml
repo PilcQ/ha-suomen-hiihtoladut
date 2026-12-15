@@ -1,0 +1,73 @@
+blueprint:
+  name: Latu avattu – ilmoitus
+  description: >-
+    Lähettää puhelimeen ilmoituksen, kun seurattu latu otetaan käyttöön,
+    esimerkiksi "Riuttan kuntorata, tykkilatu auki, −4 °C". Lämpötila haetaan
+    alueen Ilmatieteen laitoksen sääentiteetistä (Suomen hiihtoladut -integraatio).
+
+
+    Sends a phone notification when a followed ski trail opens, with the
+    current temperature of the area.
+  domain: automation
+  source_url: https://github.com/PilcQ/ha-suomen-hiihtoladut/blob/main/blueprints/automation/hiihtoladut/latu_avattu.yaml
+  input:
+    trails:
+      name: Ladut
+      description: Ladut, joiden avautumisesta ilmoitetaan ("Käytössä"-binäärisensorit).
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: hiihtoladut
+              domain: binary_sensor
+    notify_device:
+      name: Puhelin
+      description: Home Assistant -sovelluksella varustettu laite, johon ilmoitus lähetetään.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    weather:
+      name: Sääentiteetti (valinnainen)
+      description: Jätä tyhjäksi, niin käytetään ladun alueen omaa sääentiteettiä.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: weather
+    title:
+      name: Otsikko
+      default: Latu auki
+      selector:
+        text: {}
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input trails
+    from: "off"
+    to: "on"
+
+variables:
+  weather_input: !input weather
+  weather_entity: >-
+    {{ weather_input if weather_input else
+       state_attr(trigger.entity_id, 'area_weather_entity') or '' }}
+  trail_name: >-
+    {% set dev = device_id(trigger.entity_id) %}
+    {{ (device_attr(dev, 'name_by_user') or device_attr(dev, 'name')) if dev
+       else state_attr(trigger.entity_id, 'friendly_name') }}
+  temperature: >-
+    {% set t = state_attr(weather_entity, 'temperature') if weather_entity else none %}
+    {{ (t | float | round(0) | int | string).replace('-', '−') if t is not none else '' }}
+  message: >-
+    {{ trail_name }} auki{{ ', ' ~ temperature ~ ' °C' if temperature else '' }}
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: !input title
+    message: "{{ message }}"

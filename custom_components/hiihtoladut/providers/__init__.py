@@ -37,4 +37,4 @@ __all__ = [
 
 
 # Built-in providers register themselves on import.
-from . import fluent, ulkoliikunta  # noqa: E402, F401
+from . import fluent, tekla_wfs, ulkoliikunta  # noqa: E402, F401

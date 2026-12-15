@@ -7,10 +7,15 @@ from datetime import timedelta
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from homeassistant.core import HomeAssistant, State
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    mock_restore_cache_with_extra_data,
+)
 
 from custom_components.hiihtoladut.const import CONF_AREA, CONF_PROVIDER, CONF_TRAILS, DOMAIN
+from custom_components.hiihtoladut.providers import Trail, TrailStatus
 
 from .conftest import GROOMED_AT, FakeProvider
 
@@ -82,3 +87,79 @@ async def test_unload(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_in_use_and_open_km(hass: HomeAssistant) -> None:
+    entry = _entry(hass, ["t1", "t2"])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("binary_sensor.peltosaari_5_km_in_use").state == "on"
+    assert hass.states.get("binary_sensor.hirvijarvi_10_km_in_use").state == "off"
+    in_use = hass.states.get("binary_sensor.peltosaari_5_km_in_use")
+    assert in_use.attributes["open_km"] == 5.0
+
+    # Without segment data, an open trail counts with its whole length.
+    assert float(hass.states.get("sensor.peltosaari_5_km_open_km").state) == 5.0
+    assert hass.states.get("sensor.hirvijarvi_10_km_open_km").state == "unknown"
+
+    area = hass.states.get("sensor.riihimaki_trails_open_km")
+    assert float(area.state) == 5.0
+    assert area.attributes["trails_open"] == 1
+    assert area.attributes["trails_total"] == 2
+
+
+async def test_unknown_status_in_use_unknown(hass: HomeAssistant) -> None:
+    FakeProvider.trails = [Trail(id="t3", name="Uusi latu")]
+    entry = _entry(hass, ["t3"])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.uusi_latu_in_use").state == "unknown"
+    assert hass.states.get("sensor.riihimaki_trails_open_km").state == "unknown"
+
+
+async def test_last_opened(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to("2026-12-15T12:00:00+00:00")
+    entry = _entry(hass, ["t1", "t2"])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # The opening time of a trail already open at start is not known.
+    assert hass.states.get("sensor.peltosaari_5_km_last_opened").state == "unknown"
+    assert hass.states.get("sensor.hirvijarvi_10_km_last_opened").state == "unknown"
+
+    FakeProvider.trails[1].status = TrailStatus.OPEN
+    freezer.tick(timedelta(minutes=31))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    opened = hass.states.get("sensor.hirvijarvi_10_km_last_opened").state
+    assert opened == "2026-12-15T12:31:00+00:00"
+
+    # Staying open keeps the time; closing keeps it too.
+    FakeProvider.trails[1].status = TrailStatus.CLOSED
+    freezer.tick(timedelta(minutes=31))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.hirvijarvi_10_km_last_opened").state == opened
+
+
+async def test_last_opened_restored(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to("2026-12-16T08:00:00+00:00")
+    mock_restore_cache_with_extra_data(
+        hass,
+        [
+            (
+                State("sensor.hirvijarvi_10_km_last_opened", "2026-12-01T10:00:00+00:00"),
+                {"last_opened": "2026-12-01T10:00:00+00:00", "was_open": False},
+            )
+        ],
+    )
+    FakeProvider.trails[1].status = TrailStatus.OPEN
+    entry = _entry(hass, ["t2"])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Closed before the restart and open now: it opened while HA was down.
+    assert (
+        hass.states.get("sensor.hirvijarvi_10_km_last_opened").state == "2026-12-16T08:00:00+00:00"
+    )

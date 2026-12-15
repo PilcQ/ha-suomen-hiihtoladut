@@ -20,7 +20,7 @@ from .fmi_weather import FmiWeatherCoordinator
 from .providers import get_provider
 from .snow import SnowDepthCoordinator
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.WEATHER]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.WEATHER]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 CARD_URL = "/hiihtoladut/hiihtoladut-card.js"

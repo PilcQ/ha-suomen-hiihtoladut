@@ -194,7 +194,13 @@ class HiihtoladutOptionsFlow(OptionsFlowWithReload):
                         CONF_SCAN_INTERVAL,
                         default=current.get(
                             CONF_SCAN_INTERVAL,
-                            int(DEFAULT_SCAN_INTERVAL.total_seconds() // 60),
+                            int(
+                                (
+                                    coordinator.provider.default_scan_interval
+                                    or DEFAULT_SCAN_INTERVAL
+                                ).total_seconds()
+                                // 60
+                            ),
                         ),
                     ): NumberSelector(
                         NumberSelectorConfig(

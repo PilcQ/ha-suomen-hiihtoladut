@@ -1,13 +1,14 @@
-"""Sensors: a status and a last-groomed time for each followed trail."""
+"""Sensors: status, grooming, open kilometres and last opening of each trail."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -18,7 +19,9 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import ATTRIBUTION, CONF_TRAILS, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
@@ -32,7 +35,7 @@ PARALLEL_UPDATES = 0
 class TrailSensorDescription(SensorEntityDescription):
     """Describes a trail sensor."""
 
-    value_fn: Callable[[Trail], str | datetime | None]
+    value_fn: Callable[[Trail], str | float | datetime | None]
 
 
 SENSORS: tuple[TrailSensorDescription, ...] = (
@@ -49,6 +52,15 @@ SENSORS: tuple[TrailSensorDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda t: t.last_groomed,
     ),
+    TrailSensorDescription(
+        key="open_km",
+        translation_key="open_km",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda t: t.km_open,
+    ),
 )
 
 
@@ -59,45 +71,70 @@ async def async_setup_entry(
 ) -> None:
     """Create sensors for the followed trails."""
     coordinator = entry.runtime_data
+    followed = [t for t in entry.options.get(CONF_TRAILS, []) if t in coordinator.data]
     entities: list[SensorEntity] = [
         TrailSensor(coordinator, trail_id, description)
-        for trail_id in entry.options.get(CONF_TRAILS, [])
-        if trail_id in coordinator.data
+        for trail_id in followed
         for description in SENSORS
     ]
+    entities.extend(LastOpenedSensor(coordinator, trail_id) for trail_id in followed)
+    if followed:
+        entities.append(AreaOpenKmSensor(coordinator, followed))
     if coordinator.snow is not None:
         entities.append(SnowDepthSensor(coordinator.snow, entry))
     async_add_entities(entities)
 
 
-class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
-    """A sensor for one trail."""
+def trail_device(coordinator: HiihtoladutCoordinator, trail_id: str) -> DeviceInfo:
+    """Device that groups the entities of one trail."""
+    entry = coordinator.config_entry
+    trail = coordinator.data[trail_id]
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{entry.unique_id}_{trail_id}")},
+        name=trail.name,
+        manufacturer=coordinator.provider.name,
+        model=entry.title,
+        entry_type=DeviceEntryType.SERVICE,
+        configuration_url=trail.url,
+    )
+
+
+def area_device(entry: HiihtoladutConfigEntry) -> DeviceInfo:
+    """Device for the area-wide entities."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{entry.unique_id}_area")},
+        name=entry.title,
+        manufacturer="Ilmatieteen laitos",
+        entry_type=DeviceEntryType.SERVICE,
+    )
+
+
+def area_entity_ids(hass: HomeAssistant, unique_id: str | None) -> dict[str, str]:
+    """Entity ids of the area's weather and snow depth, for the card and blueprint."""
+    registry = er.async_get(hass)
+    found = {
+        "area_weather_entity": registry.async_get_entity_id(
+            "weather", DOMAIN, f"{unique_id}_weather"
+        ),
+        "area_snow_entity": registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{unique_id}_snow_depth"
+        ),
+    }
+    return {k: v for k, v in found.items() if v}
+
+
+class TrailEntity(CoordinatorEntity[HiihtoladutCoordinator]):
+    """Base for the entities of one trail."""
 
     _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
-    entity_description: TrailSensorDescription
 
-    def __init__(
-        self,
-        coordinator: HiihtoladutCoordinator,
-        trail_id: str,
-        description: TrailSensorDescription,
-    ) -> None:
-        """Initialise the sensor."""
+    def __init__(self, coordinator: HiihtoladutCoordinator, trail_id: str, key: str) -> None:
+        """Initialise the entity."""
         super().__init__(coordinator)
-        self.entity_description = description
         self._trail_id = trail_id
-        entry = coordinator.config_entry
-        trail = coordinator.data[trail_id]
-        self._attr_unique_id = f"{entry.unique_id}_{trail_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"{entry.unique_id}_{trail_id}")},
-            name=trail.name,
-            manufacturer=coordinator.provider.name,
-            model=entry.title,
-            entry_type=DeviceEntryType.SERVICE,
-            configuration_url=trail.url,
-        )
+        self._attr_unique_id = f"{coordinator.config_entry.unique_id}_{trail_id}_{key}"
+        self._attr_device_info = trail_device(coordinator, trail_id)
 
     @property
     def _trail(self) -> Trail | None:
@@ -108,8 +145,24 @@ class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
         """Unavailable when the trail disappears from the source."""
         return super().available and self._trail is not None
 
+
+class TrailSensor(TrailEntity, SensorEntity):
+    """A sensor for one trail."""
+
+    entity_description: TrailSensorDescription
+
+    def __init__(
+        self,
+        coordinator: HiihtoladutCoordinator,
+        trail_id: str,
+        description: TrailSensorDescription,
+    ) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator, trail_id, description.key)
+        self.entity_description = description
+
     @property
-    def native_value(self) -> str | datetime | None:
+    def native_value(self) -> str | float | datetime | None:
         """Return the sensor value."""
         trail = self._trail
         return self.entity_description.value_fn(trail) if trail else None
@@ -127,6 +180,7 @@ class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
             "lit": trail.lit,
             "condition": trail.condition,
             "notes": trail.notes,
+            "open_km": trail.open_km,
             **{k: v for k, v in trail.extra.items() if v is not None},
             **self._area_entities(),
         }
@@ -151,16 +205,116 @@ class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
             self.async_write_ha_state()
 
     def _area_entities(self) -> dict[str, str]:
-        """Entity ids of the area's weather and snow depth, for the card."""
-        registry = er.async_get(self.hass)
-        uid = self.coordinator.config_entry.unique_id
-        found = {
-            "area_weather_entity": registry.async_get_entity_id(
-                "weather", DOMAIN, f"{uid}_weather"
-            ),
-            "area_snow_entity": registry.async_get_entity_id("sensor", DOMAIN, f"{uid}_snow_depth"),
+        return area_entity_ids(self.hass, self.coordinator.config_entry.unique_id)
+
+
+@dataclass
+class LastOpenedData(ExtraStoredData):
+    """What the last-opened sensor remembers over restarts."""
+
+    last_opened: datetime | None
+    was_open: bool | None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialise for the restore state store."""
+        return {
+            "last_opened": self.last_opened.isoformat() if self.last_opened else None,
+            "was_open": self.was_open,
         }
-        return {k: v for k, v in found.items() if v}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:
+        """Restore from the store."""
+        opened = data.get("last_opened")
+        return cls(dt_util.parse_datetime(opened) if opened else None, data.get("was_open"))
+
+
+class LastOpenedSensor(TrailEntity, RestoreSensor):
+    """When the trail last changed from closed to open.
+
+    The sources do not report this, so it is inferred from status changes
+    and kept over restarts. It stays unknown until an opening is seen.
+    """
+
+    _attr_translation_key = "last_opened"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: HiihtoladutCoordinator, trail_id: str) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator, trail_id, "last_opened")
+        self._last_opened: datetime | None = None
+        self._was_open: bool | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last opening and the status seen before the restart."""
+        await super().async_added_to_hass()
+        if (extra := await self.async_get_last_extra_data()) is not None:
+            data = LastOpenedData.from_dict(extra.as_dict())
+            self._last_opened, self._was_open = data.last_opened, data.was_open
+        self._track()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._track()
+        super()._handle_coordinator_update()
+
+    def _track(self) -> None:
+        trail = self._trail
+        is_open = trail.is_open if trail else None
+        if is_open is None:
+            return
+        if is_open and self._was_open is False:
+            self._last_opened = dt_util.utcnow()
+        self._was_open = is_open
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the time of the last opening."""
+        return self._last_opened
+
+    @property
+    def extra_restore_state_data(self) -> LastOpenedData:
+        """Data to keep over restarts."""
+        return LastOpenedData(self._last_opened, self._was_open)
+
+
+class AreaOpenKmSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
+    """Open kilometres of all followed trails of the area."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "area_open_km"
+    _attr_attribution = ATTRIBUTION
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: HiihtoladutCoordinator, trail_ids: list[str]) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator)
+        entry = coordinator.config_entry
+        self._trail_ids = trail_ids
+        self._attr_unique_id = f"{entry.unique_id}_open_km"
+        self._attr_device_info = area_device(entry)
+
+    def _values(self) -> list[float]:
+        trails = (self.coordinator.data.get(t) for t in self._trail_ids)
+        return [km for t in trails if t is not None and (km := t.km_open) is not None]
+
+    @property
+    def native_value(self) -> float | None:
+        """Sum of open kilometres, unknown when no trail reports any."""
+        values = self._values()
+        return round(sum(values), 2) if values else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """How many followed trails are open."""
+        trails = [self.coordinator.data.get(t) for t in self._trail_ids]
+        return {
+            "trails_open": sum(1 for t in trails if t is not None and t.is_open),
+            "trails_total": len(self._trail_ids),
+        }
 
 
 class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):
@@ -177,12 +331,7 @@ class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):
         """Initialise the sensor."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.unique_id}_snow_depth"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"{entry.unique_id}_area")},
-            name=entry.title,
-            manufacturer="Ilmatieteen laitos",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = area_device(entry)
 
     @property
     def available(self) -> bool:

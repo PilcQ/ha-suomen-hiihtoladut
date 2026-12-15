@@ -1,0 +1,195 @@
+"""Municipal map services built on Trimble (Tekla) OGC WFS.
+
+Several Finnish towns publish their map layers through Tekla's OGC web
+service (``/TeklaOGCWeb/WFS.ashx``). Riihimäki has a ``GIS:Ladut`` layer in
+which every trail segment carries a ``Kentantila`` field ("Käytössä" or
+"Ei käytössä"). Segments are grouped into trails by name and type, and a
+trail counts as open only when enough of it is in use, so that one stray
+segment does not flip the whole trail.
+
+The layer has no grooming time. The data is refreshed hourly at the source.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import timedelta
+from itertools import pairwise
+from math import hypot
+import re
+from xml.etree import ElementTree as ET
+
+from . import register
+from .base import Area, ProviderError, Trail, TrailProvider, TrailStatus
+
+GML = "{http://www.opengis.net/gml}"
+GIS = "{http://www.tekla.com/schemas/GIS}"
+FEATURE_MEMBER = f"{GML}featureMember"
+
+STATE_IN_USE = "käytössä"
+#: A trail is open when at least this share of its length is in use ...
+OPEN_SHARE = 0.6
+#: ... or at least this many kilometres of it, for long partly open trails.
+OPEN_KM = 2.0
+
+LAJI_LABELS = {
+    "t_Latu": "latu",
+    "t_Valaistu_latu": "valaistu latu",
+    "t_Valaistu_yhdyslatu": "valaistu yhdyslatu",
+    "t_Tykkilatu": "tykkilatu",
+    "t_Siirtymalatu": "siirtymälatu",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TeklaSite:
+    """One municipality's Tekla WFS service and trail layer."""
+
+    id: str
+    name: str
+    wfs_url: str
+    typename: str
+    map_url: str | None = None
+
+
+SITES: dict[str, TeklaSite] = {
+    site.id: site
+    for site in (
+        TeklaSite(
+            id="riihimaki",
+            name="Riihimäki",
+            wfs_url="https://kartta.riihimaki.fi/TeklaOGCWeb/WFS.ashx",
+            typename="GIS:Ladut",
+            map_url="https://kartta.riihimaki.fi/",
+        ),
+    )
+}
+
+
+def _slug(text: str) -> str:
+    text = text.lower().translate(str.maketrans("äöå", "aoa"))
+    return re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+
+
+def _label(laji: str) -> str:
+    return LAJI_LABELS.get(laji) or laji.removeprefix("t_").replace("_", " ").lower()
+
+
+def trail_name(nimi: str, laji: str) -> str:
+    """Readable trail name, e.g. "Riuttan kuntorata, tykkilatu"."""
+    return f"{nimi.split('/')[0].strip()}, {_label(laji)}"
+
+
+def _length_m(coordinates: str) -> float:
+    """Length of a GML 2 coordinate string in metres (projected CRS)."""
+    points = []
+    for pair in coordinates.split():
+        x, y, *_ = pair.split(",")
+        points.append((float(x), float(y)))
+    return sum(hypot(bx - ax, by - ay) for (ax, ay), (bx, by) in pairwise(points))
+
+
+def _field(feature: ET.Element, name: str) -> str | None:
+    element = feature.find(f"{GIS}{name}")
+    text = element.text.strip() if element is not None and element.text else ""
+    return text or None
+
+
+@dataclass
+class _Group:
+    nimi: str
+    laji: str
+    total_m: float = 0.0
+    open_m: float = 0.0
+    segments: int = 0
+    segments_open: int = 0
+
+
+def is_open(open_km: float, total_km: float) -> bool:
+    """Decide from open and total length whether a trail is in use."""
+    if total_km <= 0:
+        return False
+    return open_km / total_km >= OPEN_SHARE or open_km >= OPEN_KM
+
+
+def parse_trails(xml: str, site: TeklaSite) -> list[Trail]:
+    """Group the trail segments of a WFS response into trails."""
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as err:
+        raise ProviderError(f"Tekla WFS: invalid XML: {err}") from err
+    if root.tag.endswith("ExceptionReport") or root.tag.endswith("ServiceExceptionReport"):
+        raise ProviderError(f"Tekla WFS: service error: {''.join(root.itertext()).strip()}")
+
+    groups: dict[tuple[str, str], _Group] = defaultdict(lambda: _Group("", ""))
+    for member in root.iter(FEATURE_MEMBER):
+        feature = next(iter(member), None)
+        if feature is None:
+            continue
+        nimi = _field(feature, "Nimi")
+        laji = _field(feature, "Laji") or ""
+        if not nimi:  # short unnamed connectors, not trails of their own
+            continue
+        coords = feature.find(f".//{GML}coordinates")
+        length = _length_m(coords.text) if coords is not None and coords.text else 0.0
+        group = groups[(nimi, laji)]
+        group.nimi, group.laji = nimi, laji
+        group.total_m += length
+        group.segments += 1
+        if (_field(feature, "Kentantila") or "").lower() == STATE_IN_USE:
+            group.open_m += length
+            group.segments_open += 1
+
+    trails = []
+    for group in groups.values():
+        total_km = group.total_m / 1000
+        open_km = group.open_m / 1000
+        trails.append(
+            Trail(
+                id=_slug(f"{group.nimi.split('/')[0]} {group.laji.removeprefix('t_')}"),
+                name=trail_name(group.nimi, group.laji),
+                status=TrailStatus.OPEN if is_open(open_km, total_km) else TrailStatus.CLOSED,
+                length_km=round(total_km, 2),
+                open_km=round(open_km, 2),
+                lit="valaistu" in group.laji.lower(),
+                url=site.map_url,
+                extra={
+                    "segments": group.segments,
+                    "segments_open": group.segments_open,
+                },
+            )
+        )
+    return sorted(trails, key=lambda t: t.name)
+
+
+@register
+class TeklaWfsProvider(TrailProvider):
+    """Municipal Tekla OGC WFS map services (Riihimäki)."""
+
+    key = "tekla_wfs"
+    name = "Kunnan karttapalvelu (Tekla WFS)"
+    default_scan_interval = timedelta(hours=1)
+
+    async def async_get_areas(self) -> list[Area]:
+        """Return the configured municipalities."""
+        return [Area(site.id, site.name) for site in SITES.values()]
+
+    async def async_get_trails(self, area_id: str) -> list[Trail]:
+        """Fetch every segment of the trail layer and group them."""
+        try:
+            site = SITES[area_id]
+        except KeyError as err:
+            raise ProviderError(f"Tekla WFS: unknown area {area_id}") from err
+        xml = await self._get_text(
+            site.wfs_url,
+            params={
+                "SERVICE": "WFS",
+                "VERSION": "1.0.0",
+                "REQUEST": "GetFeature",
+                "TYPENAME": site.typename,
+                # The service returns only 100 features without this.
+                "MAXFEATURES": "5000",
+            },
+        )
+        return parse_trails(xml, site)
