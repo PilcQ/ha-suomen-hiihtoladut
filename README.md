@@ -23,7 +23,7 @@ The integration is modular: every data source is a provider behind one shared in
 | Source | Coverage | Status |
 | --- | --- | --- |
 | Ulkoliikunta.fi / Palvelukartta API | Helsinki, Espoo, Vantaa, Kirkkonummi, Vihti, Tuusula, Inkoo | ✅ Supported |
-| Fluent Outdoors | Dozens of municipalities and resorts | Planned |
+| Fluent Outdoors | 45 municipalities and resorts, e.g. Oulu, Jyväskylä, Kuopio, Rovaniemi, Kuusamo (Ruka), Sotkamo (Vuokatti), Joensuu, Mikkeli, Kouvola, Hyvinkää | ✅ Supported (unofficial endpoints) |
 | Riihimäki map service | Riihimäki | Waiting for the city's seasonal maintenance layer |
 | Finnish Meteorological Institute | Snow depth near the trail | Planned |
 
@@ -35,7 +35,7 @@ Each followed trail becomes a device with these sensors:
 
 | Sensor | Description |
 | --- | --- |
-| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description` |
+| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description`, `maintenance_source` |
 | Last groomed | Timestamp of the latest grooming, ready for automations |
 
 ### Example automation

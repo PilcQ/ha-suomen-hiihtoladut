@@ -88,6 +88,13 @@
           },
           "description": {
             "name": "Kuvaus"
+          },
+          "maintenance_source": {
+            "name": "Kunnostustiedon lähde",
+            "state": {
+              "gps": "GPS",
+              "manual": "Käsin kirjattu"
+            }
           }
         }
       },

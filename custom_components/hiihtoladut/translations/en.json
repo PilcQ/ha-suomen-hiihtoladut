@@ -88,6 +88,13 @@
           },
           "description": {
             "name": "Description"
+          },
+          "maintenance_source": {
+            "name": "Grooming source",
+            "state": {
+              "gps": "GPS",
+              "manual": "Manual entry"
+            }
           }
         }
       },

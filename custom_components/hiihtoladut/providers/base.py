@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
-from aiohttp import ClientSession
+from aiohttp import ClientError, ClientSession, ClientTimeout
+
+#: A trail counts as freshly groomed for this long after maintenance.
+GROOMED_WINDOW = timedelta(hours=24)
+TIMEOUT = ClientTimeout(total=30)
 
 
 class TrailStatus(StrEnum):
@@ -57,6 +62,17 @@ class ProviderError(Exception):
     """Raised when a provider cannot fetch or parse data."""
 
 
+def groomed_or(status: TrailStatus, last_groomed: datetime | None, now: datetime) -> TrailStatus:
+    """Upgrade an open/unknown trail to groomed when maintained recently."""
+    if (
+        status is not TrailStatus.CLOSED
+        and last_groomed is not None
+        and now - last_groomed <= GROOMED_WINDOW
+    ):
+        return TrailStatus.GROOMED
+    return status
+
+
 class TrailProvider(ABC):
     """Base class for a trail data source.
 
@@ -73,6 +89,15 @@ class TrailProvider(ABC):
     def __init__(self, session: ClientSession) -> None:
         """Store the shared HTTP session."""
         self._session = session
+
+    async def _get_json(self, url: str, params: dict[str, str] | None = None) -> Any:
+        """GET a JSON document, turning every failure into ProviderError."""
+        try:
+            async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
+                resp.raise_for_status()
+                return await resp.json(content_type=None)
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise ProviderError(f"{self.name}: request to {url} failed: {err}") from err
 
     @abstractmethod
     async def async_get_areas(self) -> list[Area]:

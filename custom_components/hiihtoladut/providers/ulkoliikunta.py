@@ -8,15 +8,14 @@ Their condition comes from the unit's ``observations``.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime
 import logging
 from typing import Any
 
-from aiohttp import ClientError, ClientTimeout
 from homeassistant.util import dt as dt_util
 
 from . import register
-from .base import Area, ProviderError, SkiStyle, Trail, TrailProvider, TrailStatus
+from .base import Area, SkiStyle, Trail, TrailProvider, TrailStatus, groomed_or
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,11 +23,7 @@ API_URL = "https://api.hel.fi/servicemap/v2"
 SERVICE_SKI_TRACKS = 191
 SERVICE_DOG_SKI_TRACKS = 318
 SERVICES = (SERVICE_SKI_TRACKS, SERVICE_DOG_SKI_TRACKS)
-TIMEOUT = ClientTimeout(total=30)
 MAX_PAGES = 10
-
-#: A trail counts as freshly groomed for this long after maintenance.
-GROOMED_WINDOW = timedelta(hours=24)
 
 CONDITION_STATUS = {
     "closed": TrailStatus.CLOSED,
@@ -69,12 +64,7 @@ def parse_unit(unit: dict[str, Any], now: datetime) -> Trail:
     status = TrailStatus.UNKNOWN
     if condition:
         status = CONDITION_STATUS.get(condition.get("value"), TrailStatus.UNKNOWN)
-    if (
-        status is not TrailStatus.CLOSED
-        and last_groomed is not None
-        and now - last_groomed <= GROOMED_WINDOW
-    ):
-        status = TrailStatus.GROOMED
+    status = groomed_or(status, last_groomed, now)
 
     classic = bool(extra.get("lipas.skiTrackTraditional"))
     freestyle = bool(extra.get("lipas.skiTrackFreestyle"))
@@ -116,18 +106,10 @@ class UlkoliikuntaProvider(TrailProvider):
     key = "ulkoliikunta"
     name = "Ulkoliikunta.fi (pääkaupunkiseutu)"
 
-    async def _get(self, url: str, params: dict[str, str] | None = None) -> dict[str, Any]:
-        try:
-            async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
-                resp.raise_for_status()
-                return await resp.json()
-        except (ClientError, TimeoutError, ValueError) as err:
-            raise ProviderError(f"Palvelukartta request failed: {err}") from err
-
     async def async_get_areas(self) -> list[Area]:
         """Municipalities that have ski trails, from the services' unit counts."""
         results = await asyncio.gather(
-            *(self._get(f"{API_URL}/service/{sid}/") for sid in SERVICES)
+            *(self._get_json(f"{API_URL}/service/{sid}/") for sid in SERVICES)
         )
         names: set[str] = set()
         for service in results:
@@ -149,7 +131,7 @@ class UlkoliikuntaProvider(TrailProvider):
         for _ in range(MAX_PAGES):
             if url is None:
                 break
-            page = await self._get(url, params)
+            page = await self._get_json(url, params)
             units.extend(page.get("results") or [])
             url, params = page.get("next"), None
 
