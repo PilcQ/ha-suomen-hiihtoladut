@@ -61,6 +61,33 @@ automation:
           message: "The trail was groomed at {{ trigger.to_state.state | as_timestamp | timestamp_custom('%H:%M') }}"
 ```
 
+## Dashboard card
+
+The integration ships its own dashboard card, loaded automatically: no separate install and no resource to add.
+
+<p align="center"><img src="images/card.png" alt="Hiihtoladut card" width="420"></p>
+
+Add it from the dashboard editor (**Add card → Suomen hiihtoladut**) and pick the trails in the visual editor, or use YAML:
+
+```yaml
+type: custom:hiihtoladut-card
+title: Lähiladut
+entities:
+  - sensor.puijon_ensilumenlatu_1_5_km_status
+  - sensor.malmin_lentokentan_latu_5_1_km_status
+snow_entity: sensor.kuopio_snow_depth
+show_notes: true
+```
+
+| Option | Description |
+| --- | --- |
+| `entities` | **Required.** Status sensors of the trails to show |
+| `title` | Card title (default "Hiihtoladut" / "Ski trails") |
+| `snow_entity` | Snow depth sensor shown in the header |
+| `show_notes` | Show maintenance notes (default `true`) |
+
+The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history.
+
 ## Installation
 
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)

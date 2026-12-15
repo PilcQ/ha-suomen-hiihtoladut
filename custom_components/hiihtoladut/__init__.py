@@ -2,16 +2,42 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
-from .const import CONF_AREA, CONF_PROVIDER
+from .const import CONF_AREA, CONF_PROVIDER, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
 from .providers import get_provider
 from .snow import SnowDepthCoordinator
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+CARD_URL = "/hiihtoladut/hiihtoladut-card.js"
+CARD_PATH = Path(__file__).parent / "frontend" / "hiihtoladut-card.js"
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Serve the dashboard card and load it on every dashboard."""
+    if hass.http is None:  # e.g. in tests without the HTTP server
+        return True
+    integration = await async_get_integration(hass, DOMAIN)
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(CARD_PATH), cache_headers=True)]
+    )
+    # The version busts the browser cache after an update. Without the frontend
+    # (headless installs) there is no dashboard to load the card into.
+    if "frontend" in hass.config.components:
+        add_extra_js_url(hass, f"{CARD_URL}?v={integration.version}")
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> bool:
