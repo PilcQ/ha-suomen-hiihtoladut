@@ -120,4 +120,5 @@ class TrailSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
             "lit": trail.lit,
             "condition": trail.condition,
             "notes": trail.notes,
+            **{k: v for k, v in trail.extra.items() if v is not None},
         }

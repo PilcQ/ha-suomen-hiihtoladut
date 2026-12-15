@@ -1,0 +1,163 @@
+"""Ulkoliikunta.fi: the Helsinki region Palvelukartta (Service Map) API.
+
+Official open API: https://api.hel.fi/servicemap/v2/
+Trails are units of service 191 (ski tracks) and 318 (dog skijoring tracks).
+Their condition comes from the unit's ``observations``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta
+import logging
+from typing import Any
+
+from aiohttp import ClientError, ClientTimeout
+from homeassistant.util import dt as dt_util
+
+from . import register
+from .base import Area, ProviderError, SkiStyle, Trail, TrailProvider, TrailStatus
+
+_LOGGER = logging.getLogger(__name__)
+
+API_URL = "https://api.hel.fi/servicemap/v2"
+SERVICE_SKI_TRACKS = 191
+SERVICE_DOG_SKI_TRACKS = 318
+SERVICES = (SERVICE_SKI_TRACKS, SERVICE_DOG_SKI_TRACKS)
+TIMEOUT = ClientTimeout(total=30)
+MAX_PAGES = 10
+
+#: A trail counts as freshly groomed for this long after maintenance.
+GROOMED_WINDOW = timedelta(hours=24)
+
+CONDITION_STATUS = {
+    "closed": TrailStatus.CLOSED,
+    "good": TrailStatus.OPEN,
+    "satisfactory": TrailStatus.OPEN,
+    "groomed": TrailStatus.OPEN,  # base laid, no tracks yet
+}
+
+
+def _text(value: Any, lang: str = "fi") -> str | None:
+    """Pick a language from a translated field."""
+    if isinstance(value, dict):
+        return value.get(lang) or value.get("fi") or next(iter(value.values()), None)
+    return value if isinstance(value, str) else None
+
+
+def _latest(observations: list[dict[str, Any]], prop: str) -> dict[str, Any] | None:
+    matches = [o for o in observations if o.get("property") == prop]
+    return max(matches, key=lambda o: o.get("time") or "", default=None)
+
+
+def _time(observation: dict[str, Any] | None) -> datetime | None:
+    if not observation or not observation.get("time"):
+        return None
+    return dt_util.parse_datetime(observation["time"])
+
+
+def parse_unit(unit: dict[str, Any], now: datetime) -> Trail:
+    """Turn one Service Map unit into a Trail."""
+    observations = unit.get("observations") or []
+    extra = unit.get("extra") or {}
+
+    condition = _latest(observations, "ski_trail_condition")
+    maintenance = _latest(observations, "ski_trail_maintenance")
+    notice = _latest(observations, "notice")
+
+    last_groomed = _time(maintenance)
+    status = TrailStatus.UNKNOWN
+    if condition:
+        status = CONDITION_STATUS.get(condition.get("value"), TrailStatus.UNKNOWN)
+    if (
+        status is not TrailStatus.CLOSED
+        and last_groomed is not None
+        and now - last_groomed <= GROOMED_WINDOW
+    ):
+        status = TrailStatus.GROOMED
+
+    classic = bool(extra.get("lipas.skiTrackTraditional"))
+    freestyle = bool(extra.get("lipas.skiTrackFreestyle"))
+    style = (
+        SkiStyle.BOTH
+        if classic and freestyle
+        else SkiStyle.CLASSIC
+        if classic
+        else SkiStyle.FREESTYLE
+        if freestyle
+        else SkiStyle.UNKNOWN
+    )
+
+    lit_km = extra.get("lipas.litRouteLengthKm")
+    length = extra.get("lipas.routeLengthKm")
+
+    return Trail(
+        id=str(unit["id"]),
+        name=_text(unit.get("name")) or str(unit["id"]),
+        status=status,
+        last_groomed=last_groomed,
+        style=style,
+        length_km=float(length) if length is not None else None,
+        lit=(lit_km > 0) if isinstance(lit_km, int | float) else None,
+        condition=_text(condition.get("name")) if condition else None,
+        notes=_text(notice.get("value")) if notice else None,
+        url=f"https://palvelukartta.hel.fi/fi/unit/{unit['id']}",
+        extra={
+            "condition_updated": _time(condition),
+            "description": extra.get("lipas.infoFi"),
+        },
+    )
+
+
+@register
+class UlkoliikuntaProvider(TrailProvider):
+    """Ulkoliikunta.fi / Palvelukartta API (Helsinki region)."""
+
+    key = "ulkoliikunta"
+    name = "Ulkoliikunta.fi (pääkaupunkiseutu)"
+
+    async def _get(self, url: str, params: dict[str, str] | None = None) -> dict[str, Any]:
+        try:
+            async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
+                resp.raise_for_status()
+                return await resp.json()
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise ProviderError(f"Palvelukartta request failed: {err}") from err
+
+    async def async_get_areas(self) -> list[Area]:
+        """Municipalities that have ski trails, from the services' unit counts."""
+        results = await asyncio.gather(
+            *(self._get(f"{API_URL}/service/{sid}/") for sid in SERVICES)
+        )
+        names: set[str] = set()
+        for service in results:
+            names.update((service.get("unit_count") or {}).get("municipality") or {})
+        return [Area(id=n, name=n.title()) for n in sorted(names)]
+
+    async def async_get_trails(self, area_id: str) -> list[Trail]:
+        """All trails of a municipality, following pagination."""
+        params: dict[str, str] | None = {
+            "service": ",".join(str(s) for s in SERVICES),
+            "municipality": area_id,
+            "include": "observations",
+            "only": "name,www,extra,municipality,services",
+            "page_size": "500",
+            "format": "json",
+        }
+        url: str | None = f"{API_URL}/unit/"
+        units: list[dict[str, Any]] = []
+        for _ in range(MAX_PAGES):
+            if url is None:
+                break
+            page = await self._get(url, params)
+            units.extend(page.get("results") or [])
+            url, params = page.get("next"), None
+
+        now = dt_util.utcnow()
+        trails: list[Trail] = []
+        for unit in units:
+            try:
+                trails.append(parse_unit(unit, now))
+            except (KeyError, TypeError, ValueError):
+                _LOGGER.debug("Skipping malformed unit %s", unit.get("id"))
+        return trails

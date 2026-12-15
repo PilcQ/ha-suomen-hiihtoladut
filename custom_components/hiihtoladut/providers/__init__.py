@@ -34,3 +34,7 @@ __all__ = [
     "get_provider",
     "register",
 ]
+
+
+# Built-in providers register themselves on import.
+from . import ulkoliikunta  # noqa: E402, F401

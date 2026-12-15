@@ -82,6 +82,12 @@
           },
           "notes": {
             "name": "Notes"
+          },
+          "condition_updated": {
+            "name": "Condition updated"
+          },
+          "description": {
+            "name": "Description"
           }
         }
       },
