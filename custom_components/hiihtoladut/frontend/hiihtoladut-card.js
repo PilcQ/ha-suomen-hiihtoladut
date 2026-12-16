@@ -9,7 +9,7 @@
  *   snow_entity: sensor.kuopio_snow_depth   # optional, found automatically
  *   weather_entity: weather.kuopio          # optional, found automatically
  */
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.4.1";
 
 const TEXT = {
   fi: {
