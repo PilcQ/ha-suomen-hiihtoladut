@@ -5,7 +5,8 @@ name: Release
 #  - Push a tag X.Y.Z: the release is created with the zip (notes from
 #    .github/release-notes/X.Y.Z.md if present, else generated).
 #  - Publish a release by hand in GitHub: the zip is attached to it.
-#  - Run the workflow by hand with a tag: the zip is attached to that existing release.
+#  - Run the workflow by hand with a tag: the zip is attached to that release; if the
+#    release does not exist yet, it is created from main (tag made by the release).
 on:
   push:
     tags: ["[0-9]*"]
@@ -14,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to attach the zip to (e.g. 0.4.0)"
+        description: "Release tag (e.g. 0.4.1): attach the zip, or create the release from main if missing"
         required: true
 
 permissions:
@@ -27,8 +28,16 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.ref }}
+      - name: Check out the tag if it exists
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+            git checkout -q "refs/tags/$TAG"
+            echo "NEW_RELEASE=false" >> "$GITHUB_ENV"
+          else
+            echo "NEW_RELEASE=true" >> "$GITHUB_ENV"
+          fi
       - name: Check manifest version matches the tag
         run: |
           version="$(jq -r .version custom_components/hiihtoladut/manifest.json)"
@@ -38,8 +47,8 @@ jobs:
           fi
       - name: Zip the integration
         run: cd custom_components/hiihtoladut && zip -r "$GITHUB_WORKSPACE/hiihtoladut.zip" . -x '*__pycache__*'
-      - name: Create the release from the tag
-        if: github.event_name == 'push'
+      - name: Create the release
+        if: github.event_name == 'push' || env.NEW_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,9 +56,10 @@ jobs:
           if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
           pre=""
           case "$TAG" in *-*) pre="--prerelease";; esac
-          gh release create "$TAG" hiihtoladut.zip --title "$TAG" --verify-tag $pre "${args[@]}"
+          if [ "${{ github.event_name }}" = push ]; then target=(--verify-tag); else target=(--target "$GITHUB_SHA"); fi
+          gh release create "$TAG" hiihtoladut.zip --title "$TAG" "${target[@]}" $pre "${args[@]}"
       - name: Attach to an existing release
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && env.NEW_RELEASE != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" hiihtoladut.zip --clobber
