@@ -1,23 +1,55 @@
 name: Release
 
+# Every release gets hiihtoladut.zip attached, so Marketplace installs download
+# the release asset (and the download counter grows).
+#  - Push a tag X.Y.Z: the release is created with the zip (notes from
+#    .github/release-notes/X.Y.Z.md if present, else generated).
+#  - Publish a release by hand in GitHub: the zip is attached to it.
+#  - Run the workflow by hand with a tag: the zip is attached to that existing release.
 on:
+  push:
+    tags: ["[0-9]*"]
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach the zip to (e.g. 0.4.0)"
+        required: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  check-version:
-    name: Tag matches manifest version
+  release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-      - name: Compare tag and manifest.json version
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Check manifest version matches the tag
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           version="$(jq -r .version custom_components/hiihtoladut/manifest.json)"
-          if [ "$tag" != "$version" ]; then
-            echo "::error::Release tag $tag does not match manifest version $version"
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "::error::Tag $TAG does not match manifest version $version"
             exit 1
           fi
+      - name: Zip the integration
+        run: cd custom_components/hiihtoladut && zip -r "$GITHUB_WORKSPACE/hiihtoladut.zip" . -x '*__pycache__*'
+      - name: Create the release from the tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=".github/release-notes/${TAG}.md"
+          if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease";; esac
+          gh release create "$TAG" hiihtoladut.zip --title "$TAG" --verify-tag $pre "${args[@]}"
+      - name: Attach to an existing release
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" hiihtoladut.zip --clobber

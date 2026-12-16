@@ -14,6 +14,7 @@
 [![License](https://img.shields.io/github/license/PilcQ/ha-suomen-hiihtoladut)](LICENSE)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.11%2B-blue.svg?logo=homeassistant)](https://www.home-assistant.io/)
 [![Installations](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=installations&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.hiihtoladut.total)](https://analytics.home-assistant.io/)
+[![Downloads](https://img.shields.io/github/downloads/PilcQ/ha-suomen-hiihtoladut/total?label=downloads)](https://github.com/PilcQ/ha-suomen-hiihtoladut/releases)
 [![Last commit](https://img.shields.io/github/last-commit/PilcQ/ha-suomen-hiihtoladut)](https://github.com/PilcQ/ha-suomen-hiihtoladut/commits/main)
 [![Issues](https://img.shields.io/github/issues/PilcQ/ha-suomen-hiihtoladut)](https://github.com/PilcQ/ha-suomen-hiihtoladut/issues)
 [![Stars](https://img.shields.io/github/stars/PilcQ/ha-suomen-hiihtoladut?style=flat)](https://github.com/PilcQ/ha-suomen-hiihtoladut/stargazers)
@@ -115,7 +116,7 @@ You can change the followed trails and the update interval later from the integr
 
 ### Manual installation
 
-Copy `custom_components/hiihtoladut` into your Home Assistant `config/custom_components/` folder and restart Home Assistant.
+Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha-suomen-hiihtoladut/releases/latest), unzip it into `config/custom_components/hiihtoladut/` and restart Home Assistant. The dashboard card is included in the zip.
 
 ## Development
 
