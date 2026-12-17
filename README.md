@@ -114,9 +114,29 @@ The dot next to the grooming time shows freshness: green within 4 h, teal within
 
 You can change the followed trails and the update interval later from the integration's **Configure** menu.
 
+To switch to another municipality or source, open the menu (⋮) of the area and pick **Reconfigure**. The weather, snow depth and *Trails open km* entities keep their entity IDs. The trails of the old area are removed, so update the automations and cards that use them. To follow several areas, add the integration again instead.
+
 ### Manual installation
 
 Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha-suomen-hiihtoladut/releases/latest), unzip it into `config/custom_components/hiihtoladut/` and restart Home Assistant. The dashboard card is included in the zip.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| "Could not reach the data source" | The municipality's service may be down. Try again later. |
+| A trail is `unknown` | The source does not report a status for it at the moment. |
+| A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. |
+| The card does not show up | Reload the page without the cache (Ctrl+F5), or restart the mobile app. |
+
+When you report a problem, you can attach the diagnostics: the menu (⋮) of the area → **Download diagnostics**. The file names the area and the trails you follow, but holds no coordinates.
+
+## Removal
+
+1. Remove the trail cards from your dashboards.
+2. **Settings → Devices & services → Suomen hiihtoladut**: delete each area from its menu (⋮).
+3. Remove the integration in the Marketplace. If you installed it by hand, delete the folder `config/custom_components/hiihtoladut`.
+4. Restart Home Assistant.
 
 ## Development
 
