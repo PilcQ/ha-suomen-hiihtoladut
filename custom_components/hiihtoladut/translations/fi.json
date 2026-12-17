@@ -20,6 +20,9 @@
         "description": "Rastita seurattavat ladut alueelta {area}.",
         "data": {
           "trails": "Ladut"
+        },
+        "data_description": {
+          "trails": "Jokaisesta ladusta tulee oma laite."
         }
       }
     },
@@ -31,7 +34,8 @@
     "abort": {
       "already_configured": "Tämä alue on jo lisätty.",
       "cannot_connect": "Tietolähteeseen ei saatu yhteyttä.",
-      "no_providers": "Tietolähteitä ei ole vielä saatavilla."
+      "no_providers": "Tietolähteitä ei ole vielä saatavilla.",
+      "reconfigure_successful": "Alue vaihdettiin."
     }
   },
   "options": {

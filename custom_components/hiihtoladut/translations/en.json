@@ -20,6 +20,9 @@
         "description": "Tick the trails in {area} you want to follow.",
         "data": {
           "trails": "Trails"
+        },
+        "data_description": {
+          "trails": "Each trail becomes its own device."
         }
       }
     },
@@ -31,7 +34,8 @@
     "abort": {
       "already_configured": "This area is already set up.",
       "cannot_connect": "Could not reach the data source.",
-      "no_providers": "No data sources are available yet."
+      "no_providers": "No data sources are available yet.",
+      "reconfigure_successful": "The area was changed."
     }
   },
   "options": {
