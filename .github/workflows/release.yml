@@ -52,6 +52,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Publishing by hand in GitHub also pushes the tag: the release event attaches the zip then.
+          if [ "${{ github.event_name }}" = push ]; then sleep 10; fi  # it may still be saving
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, the release event attaches the zip."
+            exit 0
+          fi
           notes=".github/release-notes/${TAG}.md"
           if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
           pre=""
