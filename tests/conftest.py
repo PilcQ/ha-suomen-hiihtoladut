@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Generator
 from datetime import UTC, datetime
+import functools
+import importlib
 from typing import ClassVar
 
 import pytest
@@ -72,3 +75,34 @@ def fake_provider() -> Generator[type[FakeProvider]]:
     yield FakeProvider
     providers.PROVIDERS.clear()
     providers.PROVIDERS.update(saved)
+
+
+# Slow parsing that must run in an executor thread, never in Home Assistant's event loop.
+# Add every new parser here as "module used from.function".
+PARSERS = [
+    "custom_components.hiihtoladut.providers.tekla_wfs.parse_trails",
+    "custom_components.hiihtoladut.snow.parse_snow_depth",
+    "custom_components.hiihtoladut.fmi_weather.build_weather",
+]
+
+
+def _only_outside_event_loop(func, name):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return func(*args, **kwargs)
+        raise AssertionError(f"{name} ran in the event loop; use an executor job")
+
+    return wrapper
+
+
+@pytest.fixture(autouse=True)
+def no_parsing_in_event_loop(monkeypatch):
+    """Fail every test in which a parser blocks the event loop."""
+    for name in PARSERS:
+        module, _, attribute = name.rpartition(".")
+        owner = importlib.import_module(module)
+        guarded = _only_outside_event_loop(getattr(owner, attribute), name)
+        monkeypatch.setattr(owner, attribute, guarded)

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+import json
 from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
@@ -115,7 +117,7 @@ class TrailProvider(ABC):
         try:
             async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
                 resp.raise_for_status()
-                return await resp.json(content_type=None)
+                return await asyncio.to_thread(json.loads, await resp.read())
         except (ClientError, TimeoutError, ValueError) as err:
             raise ProviderError(f"{self.name}: request to {url} failed: {err}") from err
 
