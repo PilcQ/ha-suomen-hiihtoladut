@@ -12,6 +12,7 @@ The layer has no grooming time. The data is refreshed hourly at the source.
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
@@ -192,4 +193,5 @@ class TeklaWfsProvider(TrailProvider):
                 "MAXFEATURES": "5000",
             },
         )
-        return parse_trails(xml, site)
+        # Up to 5000 map features: too slow for the event loop.
+        return await asyncio.to_thread(parse_trails, xml, site)

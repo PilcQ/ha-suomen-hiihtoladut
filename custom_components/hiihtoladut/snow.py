@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
@@ -88,7 +89,7 @@ async def async_fetch_snow_depth(session: ClientSession, place: str) -> SnowDept
     except (ClientError, TimeoutError) as err:
         raise SnowDepthError(f"FMI request failed: {err}") from err
     try:
-        return parse_snow_depth(text)
+        return await asyncio.to_thread(parse_snow_depth, text)
     except ET.ParseError as err:
         raise SnowDepthError(f"FMI returned invalid XML: {err}") from err
 

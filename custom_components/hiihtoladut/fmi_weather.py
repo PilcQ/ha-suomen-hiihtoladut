@@ -180,7 +180,7 @@ async def async_fetch_weather(session: ClientSession, place: str) -> FmiWeather 
     if obs_xml is None and fc_xml is None:
         return None
     try:
-        return build_weather(obs_xml, fc_xml, now)
+        return await asyncio.to_thread(build_weather, obs_xml, fc_xml, now)
     except ET.ParseError as err:
         raise FmiWeatherError(f"FMI returned invalid XML: {err}") from err
 
