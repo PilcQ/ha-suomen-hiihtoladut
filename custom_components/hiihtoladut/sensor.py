@@ -14,7 +14,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfLength
+from homeassistant.const import UV_INDEX, UnitOfLength
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -27,6 +27,7 @@ from .const import ATTRIBUTION, CONF_TRAILS, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
 from .providers import Trail, TrailStatus
 from .snow import SnowDepthCoordinator
+from .uv import UvCoordinator, UvReading
 
 PARALLEL_UPDATES = 0
 
@@ -82,6 +83,8 @@ async def async_setup_entry(
         entities.append(AreaOpenKmSensor(coordinator, followed))
     if coordinator.snow is not None:
         entities.append(SnowDepthSensor(coordinator.snow, entry))
+    if coordinator.uv is not None:
+        entities.append(UvIndexSensor(coordinator.uv, entry))
     async_add_entities(entities)
 
 
@@ -110,7 +113,7 @@ def area_device(entry: HiihtoladutConfigEntry) -> DeviceInfo:
 
 
 def area_entity_ids(hass: HomeAssistant, unique_id: str | None) -> dict[str, str]:
-    """Entity ids of the area's weather and snow depth, for the card and blueprint."""
+    """Entity ids of the area's weather, snow depth and UV index, for the card and blueprint."""
     registry = er.async_get(hass)
     found = {
         "area_weather_entity": registry.async_get_entity_id(
@@ -119,6 +122,7 @@ def area_entity_ids(hass: HomeAssistant, unique_id: str | None) -> dict[str, str
         "area_snow_entity": registry.async_get_entity_id(
             "sensor", DOMAIN, f"{unique_id}_snow_depth"
         ),
+        "area_uv_entity": registry.async_get_entity_id("sensor", DOMAIN, f"{unique_id}_uv_index"),
     }
     return {k: v for k, v in found.items() if v}
 
@@ -354,4 +358,49 @@ class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):
             "observed": data.observed,
             "station_latitude": data.latitude,
             "station_longitude": data.longitude,
+        }
+
+
+class UvIndexSensor(CoordinatorEntity[UvCoordinator], SensorEntity):
+    """UV index from the measuring station nearest to the area."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "uv_index"
+    _attr_native_unit_of_measurement = UV_INDEX
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_attribution = "Ilmatieteen laitos (CC BY 4.0)"
+
+    def __init__(self, coordinator: UvCoordinator, entry: HiihtoladutConfigEntry) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.unique_id}_uv_index"
+        self._attr_device_info = area_device(entry)
+
+    @property
+    def _reading(self) -> UvReading | None:
+        data = self.coordinator.data
+        return data if data and data.is_fresh(dt_util.utcnow()) else None
+
+    @property
+    def available(self) -> bool:
+        """Unavailable when no station near enough has a fresh measurement."""
+        return super().available and self._reading is not None
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the UV index as a whole number."""
+        reading = self._reading
+        return reading.index if reading else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Exposure level and where the index was measured."""
+        reading = self._reading
+        if reading is None:
+            return None
+        return {
+            "level": reading.level,
+            "station": reading.station,
+            "distance_km": reading.distance_km,
+            "observed": reading.observed,
         }

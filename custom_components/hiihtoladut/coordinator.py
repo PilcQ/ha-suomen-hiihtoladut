@@ -13,6 +13,7 @@ from .const import CONF_AREA, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
 from .fmi_weather import FmiWeatherCoordinator
 from .providers import ProviderError, Trail, TrailProvider
 from .snow import SnowDepthCoordinator
+from .uv import UvCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
         self.area_id: str = entry.data[CONF_AREA]
         self.snow: SnowDepthCoordinator | None = None
         self.weather: FmiWeatherCoordinator | None = None
+        self.uv: UvCoordinator | None = None
 
     async def _async_update_data(self) -> dict[str, Trail]:
         try:

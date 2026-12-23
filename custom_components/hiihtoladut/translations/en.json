@@ -145,6 +145,29 @@
           }
         }
       },
+      "uv_index": {
+        "name": "UV index",
+        "state_attributes": {
+          "level": {
+            "name": "Level",
+            "state": {
+              "low": "Low",
+              "moderate": "Moderate",
+              "high": "High",
+              "very_high": "Very high"
+            }
+          },
+          "station": {
+            "name": "Station"
+          },
+          "distance_km": {
+            "name": "Distance to station (km)"
+          },
+          "observed": {
+            "name": "Observed"
+          }
+        }
+      },
       "open_km": {
         "name": "Open km"
       },
