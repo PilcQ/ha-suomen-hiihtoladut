@@ -11,7 +11,7 @@
  *   uv_entity: sensor.kuopio_uv_index       # optional, found automatically
  *   uv_min: 3                               # optional, lowest UV index to warn about
  */
-const CARD_VERSION = "0.8.0";
+const CARD_VERSION = "0.8.3";
 
 const TEXT = {
   fi: {
@@ -346,7 +346,8 @@ class HiihtoladutCard extends HTMLElement {
   }
 }
 
-if (!customElements.get("hiihtoladut-card")) {
+const registerCard = () => {
+  if (customElements.get("hiihtoladut-card")) return;
   customElements.define("hiihtoladut-card", HiihtoladutCard);
   window.customCards = window.customCards || [];
   window.customCards.push({
@@ -357,4 +358,12 @@ if (!customElements.get("hiihtoladut-card")) {
     documentationURL: "https://github.com/PilcQ/ha-suomen-hiihtoladut#dashboard-card",
   });
   console.info(`%c HIIHTOLADUT-CARD %c ${CARD_VERSION} `, "color:#fff;background:#0a2e66;font-weight:700", "color:#0a2e66;background:#ffd65c");
+};
+
+// Home Assistant swaps window.customElements for its own registry while it starts, and a
+// card defined before that is lost ("Custom element doesn't exist"). So wait for the app.
+if (document.querySelector("home-assistant") && !customElements.get("home-assistant")) {
+  customElements.whenDefined("home-assistant").then(registerCard);
+} else {
+  registerCard();
 }
