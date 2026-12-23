@@ -37,6 +37,7 @@ MAX_PAGES = 10
 
 CONDITION_STATUS = {
     "closed": TrailStatus.CLOSED,
+    "snowless": TrailStatus.CLOSED,
     "good": TrailStatus.OPEN,
     "satisfactory": TrailStatus.OPEN,
     "groomed": TrailStatus.OPEN,  # base laid, no tracks yet

@@ -9,6 +9,7 @@ from pathlib import Path
 from freezegun import freeze_time
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
@@ -17,6 +18,7 @@ from custom_components.hiihtoladut.providers.fluent import (
     DOMAIN_LIST_URL,
     FluentProvider,
     geometry_length_km,
+    parse_venue,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -224,3 +226,25 @@ async def test_responses_recorded_without_values(
     while isinstance(coordinates, list):
         coordinates = coordinates[0]
     assert str(coordinates) not in json.dumps(record)
+
+
+@pytest.mark.parametrize(
+    ("status", "is_open", "expected", "condition"),
+    [
+        ("Prepared", True, TrailStatus.OPEN, "Pohjustettu (ei latu-uraa)"),
+        ("BadCondition", True, TrailStatus.OPEN, "Huonossa kunnossa"),
+        ("Unknown", True, TrailStatus.UNKNOWN, None),
+        ("BrandNew", True, TrailStatus.OPEN, None),
+        ("BrandNew", False, TrailStatus.CLOSED, None),
+        ("BrandNew", None, TrailStatus.UNKNOWN, None),
+    ],
+)
+def test_status_values(status, is_open, expected, condition) -> None:
+    statuses = {
+        "1": {"identifier": "Prepared", "name": {"fi": "Pohjustettu (ei latu-uraa)"}},
+        "2": {"identifier": "BadCondition", "name": {"fi": "Huonossa kunnossa"}},
+    }
+    feature = {"properties": {"id": "x", "status": status, "isOpen": is_open}}
+    trail = parse_venue(feature, statuses, KUOPIO, dt_util.utcnow())
+    assert trail.status is expected
+    assert trail.condition == condition

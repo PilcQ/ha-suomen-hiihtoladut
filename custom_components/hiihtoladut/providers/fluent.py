@@ -37,7 +37,12 @@ STATUS_MAP = {
     "Open": TrailStatus.OPEN,
     "Closed": TrailStatus.CLOSED,
     "Unknown": TrailStatus.UNKNOWN,
+    # Skiable, with a restriction that the condition text explains.
+    "Prepared": TrailStatus.OPEN,  # base laid, no tracks yet
+    "BadCondition": TrailStatus.OPEN,
 }
+EXPLAINED = ("Prepared", "BadCondition")
+IS_OPEN = {True: TrailStatus.OPEN, False: TrailStatus.CLOSED}
 
 EARTH_RADIUS_KM = 6371.0088
 
@@ -87,12 +92,17 @@ def parse_venue(
     if last_groomed is not None:
         source = "gps" if last_groomed == gps else "manual"
 
-    status = STATUS_MAP.get(props.get("status") or "", TrailStatus.UNKNOWN)
+    value = props.get("status") or ""
+    # A status added after this was written still tells whether the trail is open.
+    status = STATUS_MAP.get(value) or IS_OPEN.get(props.get("isOpen"), TrailStatus.UNKNOWN)
     status = groomed_or(status, last_groomed, now)
 
     condition = None
     if (status_id := props.get("statusId")) and status_id in statuses:
         condition = _text(statuses[status_id].get("name"))
+    elif value in EXPLAINED:
+        named = (s for s in statuses.values() if s.get("identifier") == value)
+        condition = _text(next(named, {}).get("name"))
 
     site = base_url.removesuffix("/api")
     return Trail(

@@ -9,6 +9,7 @@ from pathlib import Path
 from freezegun import freeze_time
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
@@ -21,6 +22,7 @@ from custom_components.hiihtoladut.providers import (
 from custom_components.hiihtoladut.providers.ulkoliikunta import (
     API_URL,
     UlkoliikuntaProvider,
+    parse_unit,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -144,3 +146,15 @@ async def test_new_condition_values_reported(
     provider = UlkoliikuntaProvider(async_get_clientsession(hass))
     assert len(await provider.async_get_trails("helsinki")) == 5
     assert "splendid" in provider.data_problem
+
+
+def test_no_snow_is_closed() -> None:
+    observation = {
+        "property": "ski_trail_condition",
+        "value": "snowless",
+        "name": {"fi": "Lumenpuute"},
+        "time": "2026-12-20T10:00:00+02:00",
+    }
+    trail = parse_unit({"id": 1, "observations": [observation]}, dt_util.utcnow())
+    assert trail.status is TrailStatus.CLOSED
+    assert trail.condition == "Lumenpuute"
