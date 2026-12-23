@@ -157,6 +157,19 @@
               "very_high": "Very high"
             }
           },
+          "peak_today": {
+            "name": "Peak today"
+          },
+          "peak_time": {
+            "name": "Time of peak"
+          },
+          "source": {
+            "name": "Source",
+            "state": {
+              "open_meteo": "Open-Meteo forecast",
+              "fmi_station": "FMI measurement"
+            }
+          },
           "station": {
             "name": "Station"
           },

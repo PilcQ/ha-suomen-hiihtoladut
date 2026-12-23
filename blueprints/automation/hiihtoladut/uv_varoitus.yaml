@@ -1,14 +1,16 @@
 blueprint:
   name: UV-varoitus ladulle – ilmoitus
   description: >-
-    Lähettää puhelimeen ilmoituksen, kun latualueen UV-indeksi nousee valittuun
-    rajaan, esimerkiksi "UV-indeksi 3, Riihimäki. Lumi heijastaa säteilyä: ota
-    aurinkolasit ja suojakerroin." Enintään yksi ilmoitus päivässä. Tarvitsee
-    Suomen hiihtoladut -integraation.
+    Lähettää puhelimeen aamulla ilmoituksen, jos latualueen UV-indeksin ennustetaan
+    nousevan päivän aikana valittuun rajaan, esimerkiksi "UV-indeksi nousee tänään
+    arvoon 4 (klo 13.00), Riihimäki". Jos raja ylittyy vasta myöhemmin
+    ennusteesta poiketen, ilmoitus tulee silloin. Enintään yksi ilmoitus
+    päivässä. Tarvitsee Suomen hiihtoladut -integraation.
 
 
-    Sends a phone notification when the UV index of a ski trail area rises to
-    the chosen limit, at most once a day.
+    Sends a phone notification in the morning when the UV index of a ski trail
+    area is forecast to reach the chosen limit today, or when it does so
+    unexpectedly. At most once a day.
   domain: automation
   author: PilcQ
   source_url: https://github.com/PilcQ/ha-suomen-hiihtoladut/blob/main/blueprints/automation/hiihtoladut/uv_varoitus.yaml
@@ -42,6 +44,12 @@ blueprint:
           max: 11
           step: 1
           mode: box
+    morning_time:
+      name: Aamuilmoituksen aika
+      description: Mihin aikaan päivän ennuste tarkistetaan.
+      default: "08:00:00"
+      selector:
+        time: {}
     trails:
       name: Ladut (valinnainen)
       description: >-
@@ -65,21 +73,31 @@ mode: single
 max_exceeded: silent
 
 triggers:
+  - trigger: time
+    id: morning
+    at: !input morning_time
   - trigger: state
+    id: rise
     entity_id: !input uv_sensor
 
 variables:
+  uv_sensor: !input uv_sensor
   uv_limit: !input uv_limit
   trails: !input trails
 
 conditions:
-  # Only a real rise over the limit: not a restart, an unavailable value or an attribute change.
+  # In the morning the forecast peak of today. Later only a real rise over the limit:
+  # not a restart, an unavailable value or an attribute change.
   - condition: template
     value_template: >-
-      {{ trigger.from_state is not none and trigger.to_state is not none
-         and is_number(trigger.from_state.state) and is_number(trigger.to_state.state)
-         and trigger.from_state.state | float < uv_limit | float
-         and trigger.to_state.state | float >= uv_limit | float }}
+      {% if trigger.id == 'morning' %}
+        {{ state_attr(uv_sensor, 'peak_today') | float(0) >= uv_limit | float }}
+      {% else %}
+        {{ trigger.from_state is not none and trigger.to_state is not none
+           and is_number(trigger.from_state.state) and is_number(trigger.to_state.state)
+           and trigger.from_state.state | float < uv_limit | float
+           and trigger.to_state.state | float >= uv_limit | float }}
+      {% endif %}
   - condition: template
     value_template: "{{ trails | count == 0 or trails | select('is_state', 'on') | list | count > 0 }}"
   - condition: template
@@ -93,7 +111,14 @@ actions:
     device_id: !input notify_device
     title: !input title
     message: >-
-      {% set dev = device_id(trigger.entity_id) %}
+      {% set dev = device_id(uv_sensor) %}
       {% set area = (device_attr(dev, 'name_by_user') or device_attr(dev, 'name')) if dev else none %}
-      UV-indeksi {{ trigger.to_state.state }}{{ ', ' ~ area if area else '' }}.
+      {% if trigger.id == 'morning' %}
+      {% set time = state_attr(uv_sensor, 'peak_time') %}
+      {% set time = (time if time is datetime else as_datetime(time, none)) if time else none %}
+      UV-indeksi nousee tänään arvoon {{ state_attr(uv_sensor, 'peak_today') }}
+      {%- if time %} (klo {{ as_local(time).hour }}.{{ '%02d' | format(as_local(time).minute) }}){% endif %}
+      {%- else %}
+      UV-indeksi {{ trigger.to_state.state }}
+      {%- endif %}{{ ', ' ~ area if area else '' }}.
       Lumi heijastaa säteilyä: ota aurinkolasit ja suojakerroin.

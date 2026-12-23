@@ -33,7 +33,8 @@ The integration is modular: every data source is a provider behind one shared in
 | Ulkoliikunta.fi / Palvelukartta API | Helsinki, Espoo, Vantaa, Kirkkonummi, Vihti, Tuusula, Inkoo | ✅ Supported |
 | Fluent Outdoors | 45 municipalities and resorts, e.g. Oulu, Jyväskylä, Kuopio, Rovaniemi, Kuusamo (Ruka), Sotkamo (Vuokatti), Joensuu, Mikkeli, Kouvola, Hyvinkää | ✅ Supported (unofficial endpoints) |
 | Municipal Tekla (Trimble) OGC WFS map services | Riihimäki (trail segments in use / not in use, updated hourly); other towns using the same service can be added with a few lines | ✅ Supported |
-| Finnish Meteorological Institute | Snow depth, current weather, hourly forecast and measured UV index | ✅ Supported |
+| Finnish Meteorological Institute | Snow depth, current weather, hourly forecast and measured UV index (as a backup) | ✅ Supported |
+| [Open-Meteo](https://open-meteo.com/) (Copernicus CAMS) | UV index forecast. No API key. The area's approximate coordinates are sent to the service, a few times a day | ✅ Supported |
 
 Data is fetched straight from each source, by default every 30 minutes (hourly for the map services, which update once an hour), so the services are not loaded needlessly.
 
@@ -53,7 +54,9 @@ Each followed trail becomes a device with these sensors:
 
 Each area also gets a **Trails open km** sensor (sum over the followed trails, with `trails_open` and `trails_total` attributes), a **Snow depth** sensor (cm) and a **weather** entity (temperature, wind, humidity, condition and a 24 h hourly forecast) from Finnish Meteorological Institute open data.
 
-The **UV index** sensor shows the latest measured UV index as a whole number. Attributes: `level` (`low`, `moderate` from 3, `high` from 6, `very_high` from 8), `station`, `distance_km` and `observed`. FMI's open forecasts have no UV index, so the value comes from the nearest of its five UV stations: Utö, Helsinki Kumpula, Jokioinen, Sotkamo and Sodankylä. The station can be up to 300 km away, and local clouds make a difference, so treat the value as a guide. In spring 2026 the index reached 3 in Southern Finland from mid-April, but not at all in Sodankylä before May. Snow reflects UV, so your real exposure on a trail is higher than the index suggests.
+The **UV index** sensor shows the UV index of the moment as a whole number, forecast for the area's own coordinates with clouds included. Attributes: `level` (`low`, `moderate` from 3, `high` from 6, `very_high` from 8), `peak_today`, `peak_time` and `source`. The forecast is the Copernicus (CAMS) model from [Open-Meteo](https://open-meteo.com/), whose grid is about 45 km, so it describes the area rather than a single trail. If it cannot be fetched, the sensor uses the latest measurement of the nearest of FMI's five UV stations (at most 300 km away), and tells its `station`, `distance_km` and `observed`.
+
+Compared with the measurements of those five stations in 2026, the forecast was closer than the nearest other station: the average error was 0.25 instead of 0.28 in March–April and 0.49 instead of 0.77 in May–July. In the same spring the index reached 3 in Southern Finland from mid-April, but not at all in Sodankylä before May. Snow reflects UV, so your real exposure on a trail is higher than the index suggests.
 
 ### Notices when a source breaks
 
@@ -77,7 +80,7 @@ Pick the trails (their *In use* sensors) and your phone, and you get a notificat
 
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-suomen-hiihtoladut%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fhiihtoladut%2Fuv_varoitus.yaml)
 
-Pick the area's *UV index* sensor and your phone, and you get a notification when the index rises to your limit (default 3), at most once a day. You can also limit it to days when one of your trails is in use. Source: [`blueprints/automation/hiihtoladut/uv_varoitus.yaml`](blueprints/automation/hiihtoladut/uv_varoitus.yaml).
+Pick the area's *UV index* sensor and your phone, and you get a notification in the morning (at 8:00 by default) if the index is forecast to reach your limit (default 3) that day. If it reaches the limit unexpectedly later, you are notified then. At most one notification a day. You can also limit it to days when one of your trails is in use. Source: [`blueprints/automation/hiihtoladut/uv_varoitus.yaml`](blueprints/automation/hiihtoladut/uv_varoitus.yaml).
 
 ### Blueprint: notify when a trail is groomed
 
@@ -125,11 +128,11 @@ show_notes: true
 | `show_notes` | Show maintenance notes (default `true`) |
 | `show_uv` | Show the UV warning (default `true`) |
 | `uv_entity` | UV index sensor (default: the first trail's area) |
-| `uv_min` | Lowest UV index to warn about (default `3`). Below it the card shows nothing about UV |
+| `uv_min` | Lowest UV index to warn about (default `3`). The card shows nothing about UV when neither the current index nor today's coming peak reaches it |
 
 The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history.
 
-When the UV index is at least 3, the header shows it in yellow (3–5), orange (6–7) or red (8+), and a short note under the header tells how to protect yourself.
+When the UV index is at least 3, or will be later today, the header shows it in yellow (3–5), orange (6–7) or red (8+), and a short note under the header tells how to protect yourself.
 
 ## Installation
 
@@ -179,6 +182,11 @@ ruff check . && ruff format --check .
 ```
 
 A new data source is a class that subclasses `TrailProvider` in `custom_components/hiihtoladut/providers/` and is registered with `@register`. Pull requests for new municipalities are welcome.
+
+## Data licences
+
+- UV index forecast: [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://open-meteo.com/en/licence). Generated using Copernicus Atmosphere Monitoring Service information 2026. The value of the moment is interpolated between the hours and rounded. Open-Meteo's free service is for non-commercial use, such as home automation.
+- Snow depth, weather and UV measurements: Finnish Meteorological Institute open data, CC BY 4.0.
 
 ## Disclaimer
 
