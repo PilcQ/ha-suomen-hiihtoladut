@@ -53,6 +53,18 @@ Each followed trail becomes a device with these sensors:
 
 Each area also gets a **Trails open km** sensor (sum over the followed trails, with `trails_open` and `trails_total` attributes), a **Snow depth** sensor (cm) and a **weather** entity (temperature, wind, humidity, condition and a 24 h hourly forecast) from Finnish Meteorological Institute open data.
 
+### Notices when a source breaks
+
+Some of the sources have no official API, so they can change in the middle of the season. When a problem has lasted for at least three hours, a notice appears in **Settings → Repairs**:
+
+| Notice | Meaning |
+| --- | --- |
+| Trail data cannot be fetched | The service does not answer. Usually a temporary outage |
+| The trail data has changed | The service answers, but in a form the integration does not know. An update of the integration is needed |
+| A followed trail is missing | The source has renamed or removed a trail you follow |
+
+The notices disappear by themselves when the data is fine again. Short outages raise no notice.
+
 ### Blueprint: notify when a trail opens
 
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-suomen-hiihtoladut%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fhiihtoladut%2Flatu_avattu.yaml)
@@ -125,11 +137,12 @@ Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha
 | Problem | What to do |
 | --- | --- |
 | "Could not reach the data source" | The municipality's service may be down. Try again later. |
+| A notice in **Settings → Repairs** | See [Notices when a source breaks](#notices-when-a-source-breaks). If the trail data has changed, update the integration, or report the problem with the diagnostics. |
 | A trail is `unknown` | The source does not report a status for it at the moment. |
 | A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. |
 | The card does not show up | Reload the page without the cache (Ctrl+F5), or restart the mobile app. |
 
-When you report a problem, you can attach the diagnostics: the menu (⋮) of the area → **Download diagnostics**. The file names the area and the trails you follow, but holds no coordinates.
+When you report a problem, you can attach the diagnostics: the menu (⋮) of the area → **Download diagnostics**. It also works when the source is down. The file names the area and the trails you follow, tells when the source last worked and describes the structure of its latest responses, but holds no coordinates.
 
 ## Removal
 

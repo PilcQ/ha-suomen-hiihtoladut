@@ -22,13 +22,22 @@ import re
 from xml.etree import ElementTree as ET
 
 from . import register
-from .base import Area, ProviderError, Trail, TrailProvider, TrailStatus
+from .base import (
+    Area,
+    ProviderDataError,
+    ProviderError,
+    Trail,
+    TrailProvider,
+    TrailStatus,
+    unrecognised,
+)
 
 GML = "{http://www.opengis.net/gml}"
 GIS = "{http://www.tekla.com/schemas/GIS}"
 FEATURE_MEMBER = f"{GML}featureMember"
 
 STATE_IN_USE = "käytössä"
+STATES = (STATE_IN_USE, "ei käytössä")
 #: A trail is open when at least this share of its length is in use ...
 OPEN_SHARE = 0.6
 #: ... or at least this many kilometres of it, for long partly open trails.
@@ -105,6 +114,7 @@ class _Group:
     open_m: float = 0.0
     segments: int = 0
     segments_open: int = 0
+    segments_known: int = 0
 
 
 def is_open(open_km: float, total_km: float) -> bool:
@@ -114,20 +124,26 @@ def is_open(open_km: float, total_km: float) -> bool:
     return open_km / total_km >= OPEN_SHARE or open_km >= OPEN_KM
 
 
-def parse_trails(xml: str, site: TeklaSite) -> list[Trail]:
-    """Group the trail segments of a WFS response into trails."""
+def parse_trails(xml: str, site: TeklaSite) -> tuple[list[Trail], str | None]:
+    """Group the trail segments of a WFS response into trails.
+
+    Also returns a description of the problem when no segment has a known state.
+    """
     try:
         root = ET.fromstring(xml)
     except ET.ParseError as err:
-        raise ProviderError(f"Tekla WFS: invalid XML: {err}") from err
+        raise ProviderDataError(f"Tekla WFS: invalid XML: {err}") from err
     if root.tag.endswith("ExceptionReport") or root.tag.endswith("ServiceExceptionReport"):
-        raise ProviderError(f"Tekla WFS: service error: {''.join(root.itertext()).strip()}")
+        raise ProviderDataError(f"Tekla WFS: service error: {''.join(root.itertext()).strip()}")
 
     groups: dict[tuple[str, str], _Group] = defaultdict(lambda: _Group("", ""))
+    states: set[str | None] = set()
+    fields: set[str] = set()
     for member in root.iter(FEATURE_MEMBER):
         feature = next(iter(member), None)
         if feature is None:
             continue
+        fields.update(child.tag.rpartition("}")[2] for child in feature)
         nimi = _field(feature, "Nimi")
         laji = _field(feature, "Laji") or ""
         if not nimi:  # short unnamed connectors, not trails of their own
@@ -138,21 +154,33 @@ def parse_trails(xml: str, site: TeklaSite) -> list[Trail]:
         group.nimi, group.laji = nimi, laji
         group.total_m += length
         group.segments += 1
-        if (_field(feature, "Kentantila") or "").lower() == STATE_IN_USE:
+        state = (_field(feature, "Kentantila") or "").lower()
+        states.add(state)
+        group.segments_known += state in STATES
+        if state == STATE_IN_USE:
             group.open_m += length
             group.segments_open += 1
+
+    if fields and not groups:
+        raise ProviderDataError(f"Tekla WFS: no named trails, fields: {', '.join(sorted(fields))}")
+    problem = unrecognised(states, STATES, "trail states")
+    if groups and not any(states):
+        problem = "the trail state field is missing or empty"
 
     trails = []
     for group in groups.values():
         total_km = group.total_m / 1000
         open_km = group.open_m / 1000
+        status = TrailStatus.OPEN if is_open(open_km, total_km) else TrailStatus.CLOSED
+        if not group.segments_known:  # never claim closed without knowing
+            status = TrailStatus.UNKNOWN
         trails.append(
             Trail(
                 id=_slug(f"{group.nimi.split('/')[0]} {group.laji.removeprefix('t_')}"),
                 name=trail_name(group.nimi, group.laji),
-                status=TrailStatus.OPEN if is_open(open_km, total_km) else TrailStatus.CLOSED,
+                status=status,
                 length_km=round(total_km, 2),
-                open_km=round(open_km, 2),
+                open_km=round(open_km, 2) if group.segments_known else None,
                 lit="valaistu" in group.laji.lower(),
                 url=site.map_url,
                 extra={
@@ -161,7 +189,7 @@ def parse_trails(xml: str, site: TeklaSite) -> list[Trail]:
                 },
             )
         )
-    return sorted(trails, key=lambda t: t.name)
+    return sorted(trails, key=lambda t: t.name), problem
 
 
 @register
@@ -182,6 +210,7 @@ class TeklaWfsProvider(TrailProvider):
             site = SITES[area_id]
         except KeyError as err:
             raise ProviderError(f"Tekla WFS: unknown area {area_id}") from err
+        self.data_problem = None
         xml = await self._get_text(
             site.wfs_url,
             params={
@@ -194,4 +223,5 @@ class TeklaWfsProvider(TrailProvider):
             },
         )
         # Up to 5000 map features: too slow for the event loop.
-        return await asyncio.to_thread(parse_trails, xml, site)
+        trails, self.data_problem = await asyncio.to_thread(parse_trails, xml, site)
+        return trails

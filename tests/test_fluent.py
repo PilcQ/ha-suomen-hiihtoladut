@@ -12,7 +12,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.hiihtoladut.providers import ProviderError, TrailStatus
+from custom_components.hiihtoladut.providers import ProviderDataError, ProviderError, TrailStatus
 from custom_components.hiihtoladut.providers.fluent import (
     DOMAIN_LIST_URL,
     FluentProvider,
@@ -128,3 +128,99 @@ def test_geometry_length() -> None:
     line = {"type": "LineString", "coordinates": [[25.0, 60.0], [25.0, 61.0]]}
     assert geometry_length_km(line) == pytest.approx(111.2, abs=0.1)
     assert geometry_length_km({"type": "Point", "coordinates": [25.0, 60.0]}) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("venue-type/list", {"error": "gone"}),
+        ("venue-status/list", {"error": "gone"}),
+        ("venue/list", []),
+        ("venue/list", {"items": []}),
+        ("venue/list", {"features": [{"properties": {"typeId": "SKI"}}]}),
+    ],
+)
+async def test_changed_format(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, path: str, payload
+) -> None:
+    ski = "817cafea-e39e-4ba2-ad6f-fb152dad0800"
+    payload = json.loads(json.dumps(payload).replace("SKI", ski))
+    aioclient_mock.get(f"{KUOPIO}/public/{path}", json=payload)  # the first match wins
+    _mock_kuopio(aioclient_mock)
+    provider = FluentProvider(async_get_clientsession(hass))
+    with pytest.raises(ProviderDataError):
+        await provider.async_get_trails("kuopio")
+
+
+async def test_web_page_instead_of_json(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(DOMAIN_LIST_URL, text="<html>Moved</html>")
+    provider = FluentProvider(async_get_clientsession(hass))
+    with pytest.raises(ProviderDataError):
+        await provider.async_get_areas()
+
+
+async def test_new_status_values_reported(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    venues = _load("fluent_venues.json")
+    for feature in venues["features"]:
+        feature["properties"]["status"] = "Auki"
+    aioclient_mock.get(f"{KUOPIO}/public/venue/list", json=venues)
+    _mock_kuopio(aioclient_mock)
+    provider = FluentProvider(async_get_clientsession(hass))
+    assert len(await provider.async_get_trails("kuopio")) == 4
+    assert "Auki" in provider.data_problem
+
+
+async def test_known_status_values_not_reported(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    _mock_kuopio(aioclient_mock)
+    provider = FluentProvider(async_get_clientsession(hass))
+    await provider.async_get_trails("kuopio")
+    assert provider.data_problem is None
+
+
+async def test_moved_service_found_again(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The domain list is read again after a failure: the address may have changed."""
+    _mock_kuopio(aioclient_mock)
+    provider = FluentProvider(async_get_clientsession(hass))
+    await provider.async_get_trails("kuopio")
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{KUOPIO}/public/venue-type/list", status=404)
+    with pytest.raises(ProviderError):
+        await provider.async_get_trails("kuopio")
+
+    aioclient_mock.clear_requests()
+    new = "https://new.example.com/api"
+    domains = json.loads(json.dumps(_load("fluent_domains.json")).replace(KUOPIO, new))
+    aioclient_mock.get(DOMAIN_LIST_URL, json=domains)
+    for path, name in (
+        ("venue-type/list", "types"),
+        ("venue-status/list", "statuses"),
+        ("venue/list", "venues"),
+    ):
+        aioclient_mock.get(f"{new}/public/{path}", json=_load(f"fluent_{name}.json"))
+    assert len(await provider.async_get_trails("kuopio")) == 4
+
+
+async def test_responses_recorded_without_values(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Diagnostics show the structure of the data, never coordinates."""
+    _mock_kuopio(aioclient_mock)
+    provider = FluentProvider(async_get_clientsession(hass))
+    await provider.async_get_trails("kuopio")
+    record = provider.responses[f"{KUOPIO}/public/venue/list"]
+    assert record["status"] == 200
+    assert record["structure"]["features"][0] == 5
+    assert "status" in record["structure"]["features"][1]["properties"]
+    coordinates = _load("fluent_venues.json")["features"][0]["geometry"]["coordinates"]
+    while isinstance(coordinates, list):
+        coordinates = coordinates[0]
+    assert str(coordinates) not in json.dumps(record)

@@ -13,6 +13,7 @@ import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.hiihtoladut.providers import (
+    ProviderDataError,
     ProviderError,
     SkiStyle,
     TrailStatus,
@@ -117,3 +118,29 @@ async def test_http_error(hass: HomeAssistant, aioclient_mock: AiohttpClientMock
     provider = UlkoliikuntaProvider(async_get_clientsession(hass))
     with pytest.raises(ProviderError):
         await provider.async_get_trails("helsinki")
+
+
+@pytest.mark.parametrize(
+    "payload", [[], {"units": []}, {"results": [{"name": {"fi": "no id"}}]}, {"results": ["x"]}]
+)
+async def test_changed_format(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, payload
+) -> None:
+    aioclient_mock.get(f"{API_URL}/unit/", json=payload)
+    provider = UlkoliikuntaProvider(async_get_clientsession(hass))
+    with pytest.raises(ProviderDataError):
+        await provider.async_get_trails("helsinki")
+
+
+async def test_new_condition_values_reported(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    units = _load("ulkoliikunta_units.json")
+    for unit in units["results"]:
+        for observation in unit.get("observations") or []:
+            if observation["property"] == "ski_trail_condition":
+                observation["value"] = "splendid"
+    aioclient_mock.get(f"{API_URL}/unit/", json=units)
+    provider = UlkoliikuntaProvider(async_get_clientsession(hass))
+    assert len(await provider.async_get_trails("helsinki")) == 5
+    assert "splendid" in provider.data_problem
