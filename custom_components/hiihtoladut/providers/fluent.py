@@ -16,7 +16,17 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from . import register
-from .base import Area, ProviderError, Trail, TrailProvider, TrailStatus, groomed_or
+from .base import (
+    Area,
+    ProviderDataError,
+    ProviderError,
+    Trail,
+    TrailProvider,
+    TrailStatus,
+    expect,
+    groomed_or,
+    unrecognised,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,7 +36,13 @@ SKITRACK = "Skitrack"
 STATUS_MAP = {
     "Open": TrailStatus.OPEN,
     "Closed": TrailStatus.CLOSED,
+    "Unknown": TrailStatus.UNKNOWN,
+    # Skiable, with a restriction that the condition text explains.
+    "Prepared": TrailStatus.OPEN,  # base laid, no tracks yet
+    "BadCondition": TrailStatus.OPEN,
 }
+EXPLAINED = ("Prepared", "BadCondition")
+IS_OPEN = {True: TrailStatus.OPEN, False: TrailStatus.CLOSED}
 
 EARTH_RADIUS_KM = 6371.0088
 
@@ -76,12 +92,17 @@ def parse_venue(
     if last_groomed is not None:
         source = "gps" if last_groomed == gps else "manual"
 
-    status = STATUS_MAP.get(props.get("status") or "", TrailStatus.UNKNOWN)
+    value = props.get("status") or ""
+    # A status added after this was written still tells whether the trail is open.
+    status = STATUS_MAP.get(value) or IS_OPEN.get(props.get("isOpen"), TrailStatus.UNKNOWN)
     status = groomed_or(status, last_groomed, now)
 
     condition = None
     if (status_id := props.get("statusId")) and status_id in statuses:
         condition = _text(statuses[status_id].get("name"))
+    elif value in EXPLAINED:
+        named = (s for s in statuses.values() if s.get("identifier") == value)
+        condition = _text(next(named, {}).get("name"))
 
     site = base_url.removesuffix("/api")
     return Trail(
@@ -112,10 +133,11 @@ class FluentProvider(TrailProvider):
 
     async def async_get_areas(self) -> list[Area]:
         """Every domain listed by the Finland Outdoors portal."""
-        data = await self._get_json(DOMAIN_LIST_URL)
+        data = expect(await self._get_json(DOMAIN_LIST_URL), dict, "domain list")
+        features = expect(data.get("features"), list, "domain list features")
         self._domains.clear()
         self._api.clear()
-        for feature in data.get("features") or []:
+        for feature in features:
             props = feature.get("properties") or {}
             key, api = props.get("key"), props.get("outdoors")
             if not key or not api:
@@ -136,22 +158,40 @@ class FluentProvider(TrailProvider):
 
     async def async_get_trails(self, area_id: str) -> list[Trail]:
         """Ski tracks of one domain."""
-        api = await self._api_url(area_id)
-        types = await self._get_json(f"{api}/public/venue-type/list")
+        try:
+            return await self._fetch_trails(await self._api_url(area_id))
+        except ProviderError:
+            # The service may have moved: look its address up again next time.
+            self._api.pop(area_id, None)
+            raise
+
+    async def _fetch_trails(self, api: str) -> list[Trail]:
+        self.data_problem = None
+        types = expect(await self._get_json(f"{api}/public/venue-type/list"), list, "venue types")
         ski_types = {t["id"] for t in types if t.get("identifier") == SKITRACK}
         if not ski_types:
             return []
-        statuses = {s["id"]: s for s in await self._get_json(f"{api}/public/venue-status/list")}
-        venues = await self._get_json(f"{api}/public/venue/list")
+        status_list = expect(
+            await self._get_json(f"{api}/public/venue-status/list"), list, "venue statuses"
+        )
+        statuses = {s["id"]: s for s in status_list}
+        venues = expect(await self._get_json(f"{api}/public/venue/list"), dict, "venues")
 
         now = dt_util.utcnow()
         trails: list[Trail] = []
-        for feature in venues.get("features") or []:
+        values: list[str | None] = []
+        malformed = 0
+        for feature in expect(venues.get("features"), list, "venue features"):
             props = feature.get("properties") or {}
             if props.get("typeId") not in ski_types or props.get("isPublic") is False:
                 continue
             try:
                 trails.append(parse_venue(feature, statuses, api, now))
+                values.append(props.get("status"))
             except (KeyError, TypeError, ValueError):
+                malformed += 1
                 _LOGGER.debug("Skipping malformed venue %s", props.get("id"))
+        if malformed and not trails:
+            raise ProviderDataError(f"none of the {malformed} ski tracks could be read")
+        self.data_problem = unrecognised(values, STATUS_MAP, "status values")
         return trails

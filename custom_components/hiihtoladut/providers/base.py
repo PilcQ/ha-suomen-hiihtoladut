@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import asyncio
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -11,6 +12,7 @@ import json
 from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
+from homeassistant.util import dt as dt_util
 
 #: A trail counts as freshly groomed for this long after maintenance.
 GROOMED_WINDOW = timedelta(hours=24)
@@ -82,6 +84,10 @@ class ProviderError(Exception):
     """Raised when a provider cannot fetch or parse data."""
 
 
+class ProviderDataError(ProviderError):
+    """Raised when the source answers, but not in the format we know."""
+
+
 def groomed_or(status: TrailStatus, last_groomed: datetime | None, now: datetime) -> TrailStatus:
     """Upgrade an open/unknown trail to groomed when maintained recently."""
     if (
@@ -91,6 +97,31 @@ def groomed_or(status: TrailStatus, last_groomed: datetime | None, now: datetime
     ):
         return TrailStatus.GROOMED
     return status
+
+
+def describe(data: Any, depth: int = 4) -> Any:
+    """Structure of a JSON document without its values: safe for diagnostics."""
+    if isinstance(data, dict):
+        return {k: describe(v, depth - 1) for k, v in data.items()} if depth else "dict"
+    if isinstance(data, list):
+        # The length and the first item, which stands for the rest.
+        return [len(data), *(describe(item, depth - 1) for item in data[:1])] if depth else "list"
+    return type(data).__name__
+
+
+def expect[T](data: Any, kind: type[T], what: str) -> T:
+    """Return data when it is of the expected type, else report a changed format."""
+    if not isinstance(data, kind):
+        raise ProviderDataError(f"{what}: expected {kind.__name__}, got {type(data).__name__}")
+    return data
+
+
+def unrecognised(values: Iterable[str | None], known: Container[str], what: str) -> str | None:
+    """Describe a changed vocabulary: there are values, but none that we know."""
+    found = {v for v in values if v}
+    if not found or any(v in known for v in found):
+        return None
+    return f"unknown {what}: {', '.join(sorted(map(str, found))[:5])}"
 
 
 class TrailProvider(ABC):
@@ -111,24 +142,46 @@ class TrailProvider(ABC):
     def __init__(self, session: ClientSession) -> None:
         """Store the shared HTTP session."""
         self._session = session
+        #: Set by a fetch that worked but whose contents were not fully understood.
+        self.data_problem: str | None = None
+        #: Latest response of each address, for diagnostics.
+        self.responses: dict[str, dict[str, Any]] = {}
+
+    async def _get(self, url: str, params: dict[str, str] | None) -> bytes:
+        """GET a document, turning every failure into ProviderError."""
+        record = self.responses[url.partition("?")[0]] = {"time": dt_util.utcnow().isoformat()}
+        try:
+            async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
+                record["status"] = resp.status
+                record["content_type"] = resp.headers.get("Content-Type")
+                resp.raise_for_status()
+                body = await resp.read()
+        except (ClientError, TimeoutError) as err:
+            # A timeout has no message of its own.
+            record["error"] = str(err) or type(err).__name__
+            raise ProviderError(f"{self.name}: request to {url} failed: {record['error']}") from err
+        record["bytes"] = len(body)
+        return body
 
     async def _get_json(self, url: str, params: dict[str, str] | None = None) -> Any:
-        """GET a JSON document, turning every failure into ProviderError."""
+        """GET a JSON document."""
+        body = await self._get(url, params)
         try:
-            async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
-                resp.raise_for_status()
-                return await asyncio.to_thread(json.loads, await resp.read())
-        except (ClientError, TimeoutError, ValueError) as err:
-            raise ProviderError(f"{self.name}: request to {url} failed: {err}") from err
+            data = await asyncio.to_thread(json.loads, body)
+        except ValueError as err:
+            raise ProviderDataError(f"{self.name}: {url} did not return JSON: {err}") from err
+        self.responses[url.partition("?")[0]]["structure"] = describe(data)
+        return data
 
     async def _get_text(self, url: str, params: dict[str, str] | None = None) -> str:
-        """GET a text document (XML), turning every failure into ProviderError."""
+        """GET a text document (XML)."""
+        body = await self._get(url, params)
+        content_type = self.responses[url.partition("?")[0]].get("content_type") or ""
+        charset = content_type.lower().partition("charset=")[2].partition(";")[0].strip(" \"'")
         try:
-            async with self._session.get(url, params=params, timeout=TIMEOUT) as resp:
-                resp.raise_for_status()
-                return await resp.text()
-        except (ClientError, TimeoutError, UnicodeDecodeError) as err:
-            raise ProviderError(f"{self.name}: request to {url} failed: {err}") from err
+            return body.decode(charset or "utf-8")
+        except (LookupError, UnicodeDecodeError) as err:
+            raise ProviderDataError(f"{self.name}: {url} is not readable text: {err}") from err
 
     @abstractmethod
     async def async_get_areas(self) -> list[Area]:

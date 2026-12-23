@@ -17,6 +17,7 @@ from homeassistant.loader import async_get_integration
 from .const import CONF_AREA, CONF_AREA_NAME, CONF_PROVIDER, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
 from .fmi_weather import FmiWeatherCoordinator
+from .health import async_clear_health
 from .providers import get_provider
 from .snow import SnowDepthCoordinator
 from .uv import UvCoordinator
@@ -77,4 +78,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        async_clear_health(hass, entry)
+    return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> None:
+    """Clean up after an entry that was removed while its source was down."""
+    async_clear_health(hass, entry)

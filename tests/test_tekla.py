@@ -10,7 +10,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.hiihtoladut.providers import ProviderError, TrailStatus
+from custom_components.hiihtoladut.providers import ProviderDataError, ProviderError, TrailStatus
 from custom_components.hiihtoladut.providers.tekla_wfs import (
     SITES,
     TeklaWfsProvider,
@@ -102,3 +102,45 @@ async def test_errors(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) 
     aioclient_mock.get(URL, text="not xml")
     with pytest.raises(ProviderError, match="invalid XML"):
         await provider.async_get_trails("riihimaki")
+
+
+async def test_changed_fields(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    xml = (FIXTURES / "tekla_ladut.xml").read_text(encoding="utf-8")
+    aioclient_mock.get(URL, text=xml.replace("GIS:Nimi>", "GIS:Name>"))
+    provider = TeklaWfsProvider(async_get_clientsession(hass))
+    with pytest.raises(ProviderDataError, match="Name"):
+        await provider.async_get_trails("riihimaki")
+
+
+async def test_new_state_values_are_not_closed(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A state we cannot read is unknown: never claim that the trail is closed."""
+    xml = (FIXTURES / "tekla_ladut.xml").read_text(encoding="utf-8")
+    aioclient_mock.get(URL, text=xml.replace("äytössä<", "uollossa<"))
+    provider = TeklaWfsProvider(async_get_clientsession(hass))
+    trails = await provider.async_get_trails("riihimaki")
+    assert {t.status for t in trails} == {TrailStatus.UNKNOWN}
+    assert {t.km_open for t in trails} == {None}
+    assert "uollossa" in provider.data_problem
+
+
+async def test_known_states_not_reported(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(URL, text=(FIXTURES / "tekla_ladut.xml").read_text(encoding="utf-8"))
+    provider = TeklaWfsProvider(async_get_clientsession(hass))
+    await provider.async_get_trails("riihimaki")
+    assert provider.data_problem is None
+    assert provider.responses[URL]["status"] == 200
+
+
+async def test_charset_of_the_response(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    xml = (FIXTURES / "tekla_ladut.xml").read_text(encoding="utf-8")
+    headers = {"Content-Type": 'text/xml; charset="ISO-8859-1"'}
+    aioclient_mock.get(URL, content=xml.encode("latin-1"), headers=headers)
+    provider = TeklaWfsProvider(async_get_clientsession(hass))
+    assert len(await provider.async_get_trails("riihimaki")) == 6
+    assert provider.data_problem is None

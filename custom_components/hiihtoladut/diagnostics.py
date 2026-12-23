@@ -1,6 +1,7 @@
 """Diagnostics for Suomen hiihtoladut.
 
 The entry holds only public names (municipality and trails), no coordinates.
+Responses of the source are described by their structure, never by their values.
 """
 
 from __future__ import annotations
@@ -11,17 +12,34 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_TRAILS
 from .coordinator import HiihtoladutConfigEntry
+from .health import async_get_health
 
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: HiihtoladutConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for an area."""
-    coordinator = entry.runtime_data
+    health = async_get_health(hass, entry)
+    result: dict[str, Any] = {
+        "entry": {"data": dict(entry.data), "options": dict(entry.options)},
+        "state": entry.state.value,
+        "source": {
+            "problem": health.problem,
+            "error": health.error,
+            "failing_since": health.source.since.isoformat() if health.source.since else None,
+            "failed_updates": health.source.updates,
+            "last_success": health.last_success.isoformat() if health.last_success else None,
+        },
+    }
+    # Not there when the source has been down since Home Assistant started.
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None:
+        return result
+
     error = coordinator.last_exception
     followed = entry.options.get(CONF_TRAILS, [])
-    return {
-        "entry": {"data": dict(entry.data), "options": dict(entry.options)},
+    return result | {
+        "responses": coordinator.provider.responses,
         "last_update_success": coordinator.last_update_success,
         "last_error": repr(error) if error else None,
         "update_interval": str(coordinator.update_interval),
