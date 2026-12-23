@@ -36,4 +36,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt
+      - name: Use the versions Home Assistant itself is pinned to
+        # Test-only packages pull in newer ones that the test plugin cannot patch.
+        run: |
+          constraints="$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')"
+          pip install -c "$constraints" habluetooth
       - run: pytest

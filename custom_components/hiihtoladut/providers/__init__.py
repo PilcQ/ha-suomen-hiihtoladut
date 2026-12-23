@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from aiohttp import ClientSession
 
-from .base import Area, ProviderError, SkiStyle, Trail, TrailProvider, TrailStatus
+from .base import (
+    Area,
+    ProviderDataError,
+    ProviderError,
+    SkiStyle,
+    Trail,
+    TrailProvider,
+    TrailStatus,
+)
 
 PROVIDERS: dict[str, type[TrailProvider]] = {}
 
@@ -26,6 +34,7 @@ def get_provider(key: str, session: ClientSession) -> TrailProvider:
 __all__ = [
     "PROVIDERS",
     "Area",
+    "ProviderDataError",
     "ProviderError",
     "SkiStyle",
     "Trail",

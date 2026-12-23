@@ -163,5 +163,19 @@
         }
       }
     }
+  },
+  "issues": {
+    "source_unreachable": {
+      "title": "{area}: latutietoja ei saada haettua",
+      "description": "{source} ei ole vastannut useaan tuntiin, joten alueen {area} ladut eivät ole käytettävissä.\n\nPalvelussa on todennäköisesti tilapäinen katko. Sinun ei tarvitse tehdä mitään: haku jatkuu, ja tämä ilmoitus poistuu, kun palvelu taas vastaa.\n\nJos vika kestää päiviä, palvelu on voinut muuttaa. Tarkista, onko integraatioon päivitystä, tai ilmoita viasta ja liitä mukaan alueen {area} diagnostiikka (Asetukset → Laitteet ja palvelut → Suomen hiihtoladut → ⋮ → Lataa diagnostiikka).\n\nVirhe: {error}"
+    },
+    "source_changed": {
+      "title": "{area}: latutietojen muoto on muuttunut",
+      "description": "{source} vastaa, mutta sen tiedot eivät ole enää integraation tuntemassa muodossa. Alueen {area} ladut voivat puuttua käytöstä tai niiden tila olla tuntematon.\n\n1. Tarkista, onko integraatioon päivitystä.\n2. Jos ei ole, ilmoita viasta GitHubissa ja liitä mukaan alueen {area} diagnostiikka (Asetukset → Laitteet ja palvelut → Suomen hiihtoladut → ⋮ → Lataa diagnostiikka).\n\nTämä ilmoitus poistuu, kun tiedot ovat taas luettavissa.\n\nLisätieto: {error}"
+    },
+    "trails_missing": {
+      "title": "{area}: seurattu latu puuttuu",
+      "description": "{source} ei enää listaa näitä seuraamiasi latuja: {trails}\n\nLatu on voitu nimetä uudelleen tai poistaa. Valitse ladut uudelleen: Asetukset → Laitteet ja palvelut → Suomen hiihtoladut → {area} → Määritä.\n\nTämä ilmoitus poistuu, kun ladut löytyvät taas tai et enää seuraa niitä."
+    }
   }
 }

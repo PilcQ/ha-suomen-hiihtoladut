@@ -163,5 +163,19 @@
         }
       }
     }
+  },
+  "issues": {
+    "source_unreachable": {
+      "title": "{area}: trail data cannot be fetched",
+      "description": "{source} has not answered for several hours, so the trails of {area} are unavailable.\n\nThe service is probably down for a while. You do not need to do anything: updates continue, and this notice disappears when the service answers again.\n\nIf this lasts for days, the service may have moved. Check for an update of the integration, or report the problem and attach the diagnostics of {area} (Settings → Devices & services → Suomen hiihtoladut → ⋮ → Download diagnostics).\n\nError: {error}"
+    },
+    "source_changed": {
+      "title": "{area}: the trail data has changed",
+      "description": "{source} answers, but its data is no longer in the form the integration knows. The trails of {area} may be unavailable or their status unknown.\n\n1. Check whether an update of the integration is available.\n2. If not, report the problem on GitHub and attach the diagnostics of {area} (Settings → Devices & services → Suomen hiihtoladut → ⋮ → Download diagnostics).\n\nThis notice disappears when the data can be read again.\n\nDetails: {error}"
+    },
+    "trails_missing": {
+      "title": "{area}: a followed trail is missing",
+      "description": "{source} no longer lists these trails you follow: {trails}\n\nThe trail may have been renamed or removed. Pick the trails again: Settings → Devices & services → Suomen hiihtoladut → {area} → Configure.\n\nThis notice disappears when the trails are found again or you no longer follow them."
+    }
   }
 }

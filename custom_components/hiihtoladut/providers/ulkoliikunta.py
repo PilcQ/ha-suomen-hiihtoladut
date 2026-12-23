@@ -15,7 +15,17 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from . import register
-from .base import Area, SkiStyle, Trail, TrailProvider, TrailStatus, groomed_or
+from .base import (
+    Area,
+    ProviderDataError,
+    SkiStyle,
+    Trail,
+    TrailProvider,
+    TrailStatus,
+    expect,
+    groomed_or,
+    unrecognised,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +37,7 @@ MAX_PAGES = 10
 
 CONDITION_STATUS = {
     "closed": TrailStatus.CLOSED,
+    "snowless": TrailStatus.CLOSED,
     "good": TrailStatus.OPEN,
     "satisfactory": TrailStatus.OPEN,
     "groomed": TrailStatus.OPEN,  # base laid, no tracks yet
@@ -118,6 +129,7 @@ class UlkoliikuntaProvider(TrailProvider):
 
     async def async_get_trails(self, area_id: str) -> list[Trail]:
         """All trails of a municipality, following pagination."""
+        self.data_problem = None
         params: dict[str, str] | None = {
             "service": ",".join(str(s) for s in SERVICES),
             "municipality": area_id,
@@ -131,15 +143,21 @@ class UlkoliikuntaProvider(TrailProvider):
         for _ in range(MAX_PAGES):
             if url is None:
                 break
-            page = await self._get_json(url, params)
-            units.extend(page.get("results") or [])
+            page = expect(await self._get_json(url, params), dict, "unit list")
+            units.extend(expect(page.get("results"), list, "unit list results"))
             url, params = page.get("next"), None
 
         now = dt_util.utcnow()
         trails: list[Trail] = []
+        values: list[str | None] = []
         for unit in units:
             try:
                 trails.append(parse_unit(unit, now))
-            except (KeyError, TypeError, ValueError):
-                _LOGGER.debug("Skipping malformed unit %s", unit.get("id"))
+                condition = _latest(unit.get("observations") or [], "ski_trail_condition")
+                values.append(condition.get("value") if condition else None)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                _LOGGER.debug("Skipping malformed unit %s", unit)
+        if units and not trails:
+            raise ProviderDataError(f"none of the {len(units)} ski tracks could be read")
+        self.data_problem = unrecognised(values, CONDITION_STATUS, "condition values")
         return trails

@@ -30,6 +30,8 @@ class FakeProvider(TrailProvider):
     key = "fake"
     name = "Fake trails"
     fail = False
+    error: ClassVar[Exception | None] = None
+    problem: ClassVar[str | None] = None
     trails: ClassVar[list[Trail]] = []
 
     async def async_get_areas(self) -> list[Area]:
@@ -40,6 +42,9 @@ class FakeProvider(TrailProvider):
     async def async_get_trails(self, area_id: str) -> list[Trail]:
         if FakeProvider.fail:
             raise ProviderError("boom")
+        if FakeProvider.error:
+            raise FakeProvider.error
+        self.data_problem = FakeProvider.problem
         return list(FakeProvider.trails)
 
 
@@ -71,6 +76,8 @@ def fake_provider() -> Generator[type[FakeProvider]]:
     providers.PROVIDERS.clear()
     providers.PROVIDERS[FakeProvider.key] = FakeProvider
     FakeProvider.fail = False
+    FakeProvider.error = None
+    FakeProvider.problem = None
     FakeProvider.trails = make_trails()
     yield FakeProvider
     providers.PROVIDERS.clear()

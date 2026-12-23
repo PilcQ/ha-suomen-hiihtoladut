@@ -21,6 +21,13 @@ body:
     validations:
       required: true
   - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Settings → Devices & services → Suomen hiihtoladut → ⋮ of the area → Download diagnostics.
+        Drag the file here. It holds no coordinates.
+  - type: textarea
     id: logs
     attributes:
       label: Debug logs
