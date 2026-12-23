@@ -136,6 +136,8 @@ The dot next to the grooming time shows freshness: green within 4 h, teal within
 
 When the UV index is at least 3, or will be later today, the header shows it in yellow (3–5), orange (6–7) or red (8+), and a short note under the header tells how to protect yourself.
 
+<p align="center"><img src="images/card-uv.png" alt="Hiihtoladut card with a UV warning: today's highest UV index is 4 at 13:00" width="420"></p>
+
 ## Installation
 
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)
