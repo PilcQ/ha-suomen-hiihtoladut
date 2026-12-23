@@ -157,6 +157,19 @@
               "very_high": "Hyvin voimakas"
             }
           },
+          "peak_today": {
+            "name": "Päivän huippu"
+          },
+          "peak_time": {
+            "name": "Huipun aika"
+          },
+          "source": {
+            "name": "Lähde",
+            "state": {
+              "open_meteo": "Open-Meteon ennuste",
+              "fmi_station": "Ilmatieteen laitoksen mittaus"
+            }
+          },
           "station": {
             "name": "Mittausasema"
           },

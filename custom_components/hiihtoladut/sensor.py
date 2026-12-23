@@ -27,7 +27,7 @@ from .const import ATTRIBUTION, CONF_TRAILS, DOMAIN
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
 from .providers import Trail, TrailStatus
 from .snow import SnowDepthCoordinator
-from .uv import UvCoordinator, UvReading
+from .uv import SOURCE_STATION, UvCoordinator
 
 PARALLEL_UPDATES = 0
 
@@ -362,13 +362,12 @@ class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):
 
 
 class UvIndexSensor(CoordinatorEntity[UvCoordinator], SensorEntity):
-    """UV index from the measuring station nearest to the area."""
+    """UV index at the area."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "uv_index"
     _attr_native_unit_of_measurement = UV_INDEX
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_attribution = "Ilmatieteen laitos (CC BY 4.0)"
 
     def __init__(self, coordinator: UvCoordinator, entry: HiihtoladutConfigEntry) -> None:
         """Initialise the sensor."""
@@ -377,30 +376,40 @@ class UvIndexSensor(CoordinatorEntity[UvCoordinator], SensorEntity):
         self._attr_device_info = area_device(entry)
 
     @property
-    def _reading(self) -> UvReading | None:
-        data = self.coordinator.data
-        return data if data and data.is_fresh(dt_util.utcnow()) else None
+    def available(self) -> bool:
+        """Unavailable when there is neither a forecast nor a measurement."""
+        return super().available and self.coordinator.data is not None
 
     @property
-    def available(self) -> bool:
-        """Unavailable when no station near enough has a fresh measurement."""
-        return super().available and self._reading is not None
+    def attribution(self) -> str:
+        """Credit the source in use."""
+        data = self.coordinator.data
+        if data is not None and data.source == SOURCE_STATION:
+            return "Ilmatieteen laitos (CC BY 4.0)"
+        return "Weather data by Open-Meteo.com (CC BY 4.0), Copernicus CAMS"
 
     @property
     def native_value(self) -> int | None:
         """Return the UV index as a whole number."""
-        reading = self._reading
-        return reading.index if reading else None
+        data = self.coordinator.data
+        return data.index if data else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Exposure level and where the index was measured."""
-        reading = self._reading
-        if reading is None:
+        """Exposure level, today's peak and where the index comes from."""
+        data = self.coordinator.data
+        if data is None:
             return None
-        return {
-            "level": reading.level,
-            "station": reading.station,
-            "distance_km": reading.distance_km,
-            "observed": reading.observed,
+        attributes: dict[str, Any] = {
+            "level": data.level,
+            "peak_today": data.peak_index,
+            "peak_time": data.peak_time if data.peak_index else None,
+            "source": data.source,
         }
+        if (reading := data.reading) is not None:
+            attributes |= {
+                "station": reading.station,
+                "distance_km": reading.distance_km,
+                "observed": reading.observed,
+            }
+        return attributes

@@ -61,7 +61,5 @@ async def async_get_config_entry_diagnostics(
             coordinator.weather.last_update_success if coordinator.weather else None
         ),
         "uv_update_success": coordinator.uv.last_update_success if coordinator.uv else None,
-        "uv_station": (
-            coordinator.uv.data.station if coordinator.uv and coordinator.uv.data else None
-        ),
+        "uv_source": coordinator.uv.data.source if coordinator.uv and coordinator.uv.data else None,
     }

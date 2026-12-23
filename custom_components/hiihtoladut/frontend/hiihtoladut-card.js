@@ -11,7 +11,7 @@
  *   uv_entity: sensor.kuopio_uv_index       # optional, found automatically
  *   uv_min: 3                               # optional, lowest UV index to warn about
  */
-const CARD_VERSION = "0.7.0";
+const CARD_VERSION = "0.8.0";
 
 const TEXT = {
   fi: {
@@ -26,7 +26,7 @@ const TEXT = {
     f_notes: "Näytä huomiot", f_weather: "Sää (valinnainen)",
     updated: "Päivitetty", weather_by: "Sää",
     f_uv: "UV-indeksi (valinnainen)", f_uv_min: "UV-varoituksen raja", f_show_uv: "Näytä UV-varoitus",
-    uv: "UV-indeksi", uv_low: "heikko", uv_moderate: "kohtalainen", uv_high: "voimakas", uv_very_high: "hyvin voimakas",
+    uv: "UV-indeksi", uv_peak: "UV-indeksi tänään enintään", at: "klo", uv_low: "heikko", uv_moderate: "kohtalainen", uv_high: "voimakas", uv_very_high: "hyvin voimakas",
     uv_low_tip: "Lumi heijastaa säteilyä", uv_moderate_tip: "Aurinkolasit ja suojakerroin, lumi heijastaa säteilyä",
     uv_high_tip: "Suojaudu auringolta, lumi heijastaa säteilyä", uv_very_high_tip: "Vältä keskipäivän aurinkoa",
   },
@@ -42,7 +42,7 @@ const TEXT = {
     f_notes: "Show notes", f_weather: "Weather (optional)",
     updated: "Updated", weather_by: "Weather",
     f_uv: "UV index (optional)", f_uv_min: "UV warning limit", f_show_uv: "Show UV warning",
-    uv: "UV index", uv_low: "low", uv_moderate: "moderate", uv_high: "high", uv_very_high: "very high",
+    uv: "UV index", uv_peak: "UV index peaks today at", at: "around", uv_low: "low", uv_moderate: "moderate", uv_high: "high", uv_very_high: "very high",
     uv_low_tip: "Snow reflects UV", uv_moderate_tip: "Sunglasses and sunscreen, snow reflects UV",
     uv_high_tip: "Protect yourself from the sun, snow reflects UV", uv_very_high_tip: "Avoid the midday sun",
   },
@@ -75,11 +75,31 @@ const WEATHER_ICON = {
 const UV_LEVELS = [[8, "very_high"], [6, "high"], [3, "moderate"], [0, "low"]];
 
 // UV index and its level, or null when it is below the limit or missing.
+// Before the day's peak, today's highest index warns already in the morning.
 function uvInfo(st, min) {
   if (!st || ["unknown", "unavailable", ""].includes(st.state)) return null;
-  const value = Math.round(Number(st.state));
-  if (!Number.isFinite(value) || value < min) return null;
-  return { value, level: UV_LEVELS.find(([limit]) => value >= limit)?.[1] || "low" };
+  let value = Math.round(Number(st.state));
+  if (!Number.isFinite(value)) return null;
+  let peakTime = null;
+  if (value < min) {
+    const time = new Date(st.attributes?.peak_time ?? NaN);
+    if (!(time.getTime() > Date.now())) return null;
+    value = Math.round(Number(st.attributes.peak_today));
+    if (!Number.isFinite(value) || value < min) return null;
+    peakTime = time;
+  }
+  return { value, peakTime, level: UV_LEVELS.find(([limit]) => value >= limit)?.[1] || "low" };
+}
+
+// Time of day in the format and time zone chosen in the user's profile.
+function clock(date, hass) {
+  const locale = hass.locale || {};
+  const options = { hour: "numeric", minute: "2-digit" };
+  if (locale.time_format === "12") options.hour12 = true;
+  if (locale.time_format === "24") options.hourCycle = "h23";
+  if (locale.time_zone === "server" && hass.config?.time_zone) options.timeZone = hass.config.time_zone;
+  const language = locale.time_format === "system" ? undefined : locale.language || hass.language;
+  return date.toLocaleTimeString(language, options);
 }
 
 const lang = (hass) => ((hass && hass.language) || "en").startsWith("fi") ? "fi" : "en";
@@ -231,7 +251,9 @@ class HiihtoladutCard extends HTMLElement {
       : "";
     const uvId = this._area("uv");
     const uv = this._config.show_uv ? uvInfo(this._hass.states[uvId], Number(this._config.uv_min) || 3) : null;
-    const uvText = uv ? `${t.uv} ${uv.value}, ${t[`uv_${uv.level}`]}` : "";
+    const uvText = !uv ? ""
+      : uv.peakTime ? `${t.uv_peak} ${uv.value}, ${t[`uv_${uv.level}`]}, ${t.at} ${clock(uv.peakTime, this._hass)}`
+      : `${t.uv} ${uv.value}, ${t[`uv_${uv.level}`]}`;
     const uvPill = uv
       ? `<div class="uv ${uv.level}" data-entity="${esc(uvId)}" title="${esc(uvText)}"><ha-icon icon="mdi:sun-wireless"></ha-icon>UV <b>${uv.value}</b></div>`
       : "";
@@ -243,6 +265,11 @@ class HiihtoladutCard extends HTMLElement {
     const updated = stamps.length ? ageText(new Date(Math.max(...stamps)).toISOString(), t).text : null;
     const source = wOk ? String(w.attributes.attribution || "").replace(/^Sää:\s*/, "").replace(/\s*\(CC BY 4\.0\)/, "") : "";
     const footer = [updated ? `${t.updated} ${updated}` : "", source ? `${t.weather_by}: ${source}` : ""].filter(Boolean).join(" · ");
+    // Open-Meteo's licence asks for a link next to the data.
+    const uvSource = !uv ? ""
+      : this._hass.states[uvId].attributes?.source === "open_meteo"
+        ? `UV: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a> (CAMS)`
+        : this._hass.states[uvId].attributes?.source === "fmi_station" ? "UV: Ilmatieteen laitos" : "";
     const title = this._config.title ?? t.title;
     this.shadowRoot.innerHTML = `
       <style>
@@ -264,6 +291,7 @@ class HiihtoladutCard extends HTMLElement {
         .pill.weather ha-icon { --mdc-icon-size: 20px; }
         .pill.weather sup { font-size: .65rem; margin-left: -2px; }
         .footer { padding: 2px 16px 12px; font-size: .75rem; color: var(--secondary-text-color); }
+        .footer a { color: inherit; }
         .snow { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.16); border-radius: 999px; padding: 4px 10px; font-size: .85rem; white-space: nowrap; }
         .snow ha-icon { --mdc-icon-size: 16px; }
         .uv { display: flex; align-items: center; gap: 4px; border-radius: 999px; padding: 4px 10px; font-size: .85rem; white-space: nowrap; cursor: pointer; }
@@ -308,7 +336,7 @@ class HiihtoladutCard extends HTMLElement {
         </div>
         ${uvNote}
         <div class="rows">${this._config.entities.map((id) => this._row(id, t)).join("")}</div>
-        ${footer ? `<div class="footer">${esc(footer)}</div>` : ""}
+        ${footer || uvSource ? `<div class="footer">${esc(footer)}${footer && uvSource ? " · " : ""}${uvSource}</div>` : ""}
       </ha-card>`;
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
       const open = () => this._moreInfo(el.dataset.entity);
