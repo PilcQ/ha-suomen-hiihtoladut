@@ -90,6 +90,7 @@ PARSERS = [
     "custom_components.hiihtoladut.providers.tekla_wfs.parse_trails",
     "custom_components.hiihtoladut.snow.parse_snow_depth",
     "custom_components.hiihtoladut.fmi_weather.build_weather",
+    "custom_components.hiihtoladut.uv.parse_uv",
 ]
 
 

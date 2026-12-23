@@ -42,7 +42,7 @@ from .providers import PROVIDERS, Area, ProviderError, Trail, TrailProvider, get
 _LOGGER = logging.getLogger(__name__)
 
 # Entities of the whole area. Their unique IDs are "<entry unique id>_<key>".
-AREA_ENTITY_KEYS = ("open_km", "snow_depth", "weather")
+AREA_ENTITY_KEYS = ("open_km", "snow_depth", "uv_index", "weather")
 
 
 def _trail_selector(trails: list[Trail]) -> SelectSelector:

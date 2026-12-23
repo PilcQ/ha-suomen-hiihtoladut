@@ -20,6 +20,7 @@ from .fmi_weather import FmiWeatherCoordinator
 from .health import async_clear_health
 from .providers import get_provider
 from .snow import SnowDepthCoordinator
+from .uv import UvCoordinator
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.WEATHER]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -62,11 +63,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) 
     coordinator = HiihtoladutCoordinator(hass, entry, provider)
     await coordinator.async_config_entry_first_refresh()
 
-    # Snow depth and weather are a bonus: their failure must never block the trails.
+    # Snow depth, weather and UV index are a bonus: their failure must never block the trails.
     places = fmi_places(entry.data.get(CONF_AREA_NAME), entry.data[CONF_AREA])
     coordinator.snow = SnowDepthCoordinator(hass, entry, session, places)
     coordinator.weather = FmiWeatherCoordinator(hass, entry, session, places)
     await asyncio.gather(coordinator.snow.async_refresh(), coordinator.weather.async_refresh())
+    weather = coordinator.weather
+    coordinator.uv = UvCoordinator(hass, entry, session, lambda: weather.position)
+    await coordinator.uv.async_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

@@ -33,7 +33,7 @@ The integration is modular: every data source is a provider behind one shared in
 | Ulkoliikunta.fi / Palvelukartta API | Helsinki, Espoo, Vantaa, Kirkkonummi, Vihti, Tuusula, Inkoo | ✅ Supported |
 | Fluent Outdoors | 45 municipalities and resorts, e.g. Oulu, Jyväskylä, Kuopio, Rovaniemi, Kuusamo (Ruka), Sotkamo (Vuokatti), Joensuu, Mikkeli, Kouvola, Hyvinkää | ✅ Supported (unofficial endpoints) |
 | Municipal Tekla (Trimble) OGC WFS map services | Riihimäki (trail segments in use / not in use, updated hourly); other towns using the same service can be added with a few lines | ✅ Supported |
-| Finnish Meteorological Institute | Snow depth, current weather and hourly forecast | ✅ Supported |
+| Finnish Meteorological Institute | Snow depth, current weather, hourly forecast and measured UV index | ✅ Supported |
 
 Data is fetched straight from each source, by default every 30 minutes (hourly for the map services, which update once an hour), so the services are not loaded needlessly.
 
@@ -53,6 +53,8 @@ Each followed trail becomes a device with these sensors:
 
 Each area also gets a **Trails open km** sensor (sum over the followed trails, with `trails_open` and `trails_total` attributes), a **Snow depth** sensor (cm) and a **weather** entity (temperature, wind, humidity, condition and a 24 h hourly forecast) from Finnish Meteorological Institute open data.
 
+The **UV index** sensor shows the latest measured UV index as a whole number. Attributes: `level` (`low`, `moderate` from 3, `high` from 6, `very_high` from 8), `station`, `distance_km` and `observed`. FMI's open forecasts have no UV index, so the value comes from the nearest of its five UV stations: Utö, Helsinki Kumpula, Jokioinen, Sotkamo and Sodankylä. The station can be up to 300 km away, and local clouds make a difference, so treat the value as a guide. In spring 2026 the index reached 3 in Southern Finland from mid-April, but not at all in Sodankylä before May. Snow reflects UV, so your real exposure on a trail is higher than the index suggests.
+
 ### Notices when a source breaks
 
 Some of the sources have no official API, so they can change in the middle of the season. When a problem has lasted for at least three hours, a notice appears in **Settings → Repairs**:
@@ -71,7 +73,19 @@ The notices disappear by themselves when the data is fine again. Short outages r
 
 Pick the trails (their *In use* sensors) and your phone, and you get a notification such as **"Riuttan kuntorata, tykkilatu auki, −4 °C"** when a trail opens. The temperature comes from the trail area's FMI weather entity unless you choose another one. Source: [`blueprints/automation/hiihtoladut/latu_avattu.yaml`](blueprints/automation/hiihtoladut/latu_avattu.yaml).
 
-### Example automation
+### Blueprint: UV warning
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-suomen-hiihtoladut%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fhiihtoladut%2Fuv_varoitus.yaml)
+
+Pick the area's *UV index* sensor and your phone, and you get a notification when the index rises to your limit (default 3), at most once a day. You can also limit it to days when one of your trails is in use. Source: [`blueprints/automation/hiihtoladut/uv_varoitus.yaml`](blueprints/automation/hiihtoladut/uv_varoitus.yaml).
+
+### Blueprint: notify when a trail is groomed
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-suomen-hiihtoladut%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fhiihtoladut%2Flatu_kunnostettu.yaml)
+
+Pick the trails (their *Last groomed* sensors) and your phone, and you get a notification when a newer grooming time appears. Source: [`blueprints/automation/hiihtoladut/latu_kunnostettu.yaml`](blueprints/automation/hiihtoladut/latu_kunnostettu.yaml).
+
+The same as a plain automation, if you want to edit it yourself:
 
 ```yaml
 automation:
@@ -109,8 +123,13 @@ show_notes: true
 | `snow_entity` | Snow depth sensor shown in the header (default: the first trail's area) |
 | `weather_entity` | Weather entity shown in the header (default: the first trail's area; any weather entity works) |
 | `show_notes` | Show maintenance notes (default `true`) |
+| `show_uv` | Show the UV warning (default `true`) |
+| `uv_entity` | UV index sensor (default: the first trail's area) |
+| `uv_min` | Lowest UV index to warn about (default `3`). Below it the card shows nothing about UV |
 
 The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history.
+
+When the UV index is at least 3, the header shows it in yellow (3–5), orange (6–7) or red (8+), and a short note under the header tells how to protect yourself.
 
 ## Installation
 

@@ -8,8 +8,10 @@
  *     - sensor.puijon_ensilumenlatu_1_5_km_status
  *   snow_entity: sensor.kuopio_snow_depth   # optional, found automatically
  *   weather_entity: weather.kuopio          # optional, found automatically
+ *   uv_entity: sensor.kuopio_uv_index       # optional, found automatically
+ *   uv_min: 3                               # optional, lowest UV index to warn about
  */
-const CARD_VERSION = "0.4.1";
+const CARD_VERSION = "0.7.0";
 
 const TEXT = {
   fi: {
@@ -23,6 +25,10 @@ const TEXT = {
     f_title: "Otsikko", f_entities: "Ladut (Tila-sensorit)", f_snow: "Lumensyvyys (valinnainen)",
     f_notes: "Näytä huomiot", f_weather: "Sää (valinnainen)",
     updated: "Päivitetty", weather_by: "Sää",
+    f_uv: "UV-indeksi (valinnainen)", f_uv_min: "UV-varoituksen raja", f_show_uv: "Näytä UV-varoitus",
+    uv: "UV-indeksi", uv_low: "heikko", uv_moderate: "kohtalainen", uv_high: "voimakas", uv_very_high: "hyvin voimakas",
+    uv_low_tip: "Lumi heijastaa säteilyä", uv_moderate_tip: "Aurinkolasit ja suojakerroin, lumi heijastaa säteilyä",
+    uv_high_tip: "Suojaudu auringolta, lumi heijastaa säteilyä", uv_very_high_tip: "Vältä keskipäivän aurinkoa",
   },
   en: {
     groomed: "Groomed", open: "Open", closed: "Closed", unknown: "Unknown",
@@ -35,6 +41,10 @@ const TEXT = {
     f_title: "Title", f_entities: "Trails (Status sensors)", f_snow: "Snow depth (optional)",
     f_notes: "Show notes", f_weather: "Weather (optional)",
     updated: "Updated", weather_by: "Weather",
+    f_uv: "UV index (optional)", f_uv_min: "UV warning limit", f_show_uv: "Show UV warning",
+    uv: "UV index", uv_low: "low", uv_moderate: "moderate", uv_high: "high", uv_very_high: "very high",
+    uv_low_tip: "Snow reflects UV", uv_moderate_tip: "Sunglasses and sunscreen, snow reflects UV",
+    uv_high_tip: "Protect yourself from the sun, snow reflects UV", uv_very_high_tip: "Avoid the midday sun",
   },
 };
 
@@ -61,6 +71,16 @@ const WEATHER_ICON = {
   "snowy-rainy": "mdi:weather-snowy-rainy", sunny: "mdi:weather-sunny", windy: "mdi:weather-windy",
   "windy-variant": "mdi:weather-windy-variant",
 };
+
+const UV_LEVELS = [[8, "very_high"], [6, "high"], [3, "moderate"], [0, "low"]];
+
+// UV index and its level, or null when it is below the limit or missing.
+function uvInfo(st, min) {
+  if (!st || ["unknown", "unavailable", ""].includes(st.state)) return null;
+  const value = Math.round(Number(st.state));
+  if (!Number.isFinite(value) || value < min) return null;
+  return { value, level: UV_LEVELS.find(([limit]) => value >= limit)?.[1] || "low" };
+}
 
 const lang = (hass) => ((hass && hass.language) || "en").startsWith("fi") ? "fi" : "en";
 
@@ -93,10 +113,13 @@ class HiihtoladutCard extends HTMLElement {
         { name: "snow_entity", selector: { entity: { filter: { integration: "hiihtoladut", device_class: "distance" } } } },
         { name: "weather_entity", selector: { entity: { domain: "weather" } } },
         { name: "show_notes", selector: { boolean: {} } },
+        { name: "show_uv", selector: { boolean: {} } },
+        { name: "uv_entity", selector: { entity: { filter: { domain: "sensor" } } } },
+        { name: "uv_min", selector: { number: { min: 1, max: 11, step: 1, mode: "box" } } },
       ],
       computeLabel: (s) => {
         const t = TEXT[lang(document.querySelector("home-assistant")?.hass)];
-        return { title: t.f_title, entities: t.f_entities, snow_entity: t.f_snow, weather_entity: t.f_weather, show_notes: t.f_notes }[s.name];
+        return { title: t.f_title, entities: t.f_entities, snow_entity: t.f_snow, weather_entity: t.f_weather, show_notes: t.f_notes, show_uv: t.f_show_uv, uv_entity: t.f_uv, uv_min: t.f_uv_min }[s.name];
       },
     };
   }
@@ -125,7 +148,7 @@ class HiihtoladutCard extends HTMLElement {
     if (!config || !Array.isArray(config.entities) || config.entities.length === 0) {
       throw new Error(TEXT.en.pick);
     }
-    this._config = { show_notes: true, ...config };
+    this._config = { show_notes: true, show_uv: true, uv_min: 3, ...config };
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._render();
   }
@@ -133,7 +156,7 @@ class HiihtoladutCard extends HTMLElement {
   set hass(hass) {
     const prev = this._hass;
     this._hass = hass;
-    const ids = [...(this._config?.entities || []), this._area("snow"), this._area("weather")].filter(Boolean);
+    const ids = [...(this._config?.entities || []), this._area("snow"), this._area("weather"), this._area("uv")].filter(Boolean);
     this._hass = prev;
     const changed = !this._hass || ids.some((id) => this._hass.states[id] !== hass.states[id]) || this._hass.language !== hass.language;
     this._hass = hass;
@@ -206,6 +229,15 @@ class HiihtoladutCard extends HTMLElement {
     const weatherHtml = wOk
       ? `<div class="pill weather" title="${esc(w.state)}"><ha-icon icon="${WEATHER_ICON[w.state] || "mdi:weather-cloudy"}"></ha-icon>${temp != null ? `<b>${temp}</b><sup>${esc(w.attributes.temperature_unit || "°C")}</sup>` : ""}</div>`
       : "";
+    const uvId = this._area("uv");
+    const uv = this._config.show_uv ? uvInfo(this._hass.states[uvId], Number(this._config.uv_min) || 3) : null;
+    const uvText = uv ? `${t.uv} ${uv.value}, ${t[`uv_${uv.level}`]}` : "";
+    const uvPill = uv
+      ? `<div class="uv ${uv.level}" data-entity="${esc(uvId)}" title="${esc(uvText)}"><ha-icon icon="mdi:sun-wireless"></ha-icon>UV <b>${uv.value}</b></div>`
+      : "";
+    const uvNote = uv
+      ? `<div class="uvnote ${uv.level}" data-entity="${esc(uvId)}" tabindex="0" role="button"><ha-icon icon="mdi:sun-wireless"></ha-icon><span><b>${esc(uvText)}.</b> ${esc(t[`uv_${uv.level}_tip`])}.</span></div>`
+      : "";
     const stamps = [...this._config.entities, weatherId]
       .map((id) => this._hass.states[id]?.last_updated).filter(Boolean).map((d) => new Date(d).getTime());
     const updated = stamps.length ? ageText(new Date(Math.max(...stamps)).toISOString(), t).text : null;
@@ -227,13 +259,25 @@ class HiihtoladutCard extends HTMLElement {
         .htop { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; z-index: 1; }
         .title { font-size: 1.25rem; font-weight: 600; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
         .title ha-icon { --mdc-icon-size: 22px; color: #ffd65c; }
-        .pills { display: flex; gap: 6px; align-items: center; }
+        .pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; }
         .pill.weather { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.16); border-radius: 999px; padding: 3px 10px; font-size: 1rem; white-space: nowrap; }
         .pill.weather ha-icon { --mdc-icon-size: 20px; }
         .pill.weather sup { font-size: .65rem; margin-left: -2px; }
         .footer { padding: 2px 16px 12px; font-size: .75rem; color: var(--secondary-text-color); }
         .snow { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.16); border-radius: 999px; padding: 4px 10px; font-size: .85rem; white-space: nowrap; }
         .snow ha-icon { --mdc-icon-size: 16px; }
+        .uv { display: flex; align-items: center; gap: 4px; border-radius: 999px; padding: 4px 10px; font-size: .85rem; white-space: nowrap; cursor: pointer; }
+        .uv ha-icon { --mdc-icon-size: 16px; }
+        .uv.low { background: rgba(255,255,255,.16); }
+        .uv.moderate { background: #fff3c4; color: #4a3500; }
+        .uv.high { background: #ff9800; color: #2e1600; }
+        .uv.very_high { background: #d32f2f; color: #fff; }
+        .uvnote { --c: #8a94a6; display: flex; align-items: center; gap: 10px; margin: 2px 16px 6px; padding: 8px 12px; border-radius: 12px; font-size: .85rem;
+                  position: relative; z-index: 1; cursor: pointer; color: var(--primary-text-color); background: color-mix(in srgb, var(--c) 16%, transparent); }
+        .uvnote.moderate { --c: #f29900; }
+        .uvnote.high { --c: #ef6c00; }
+        .uvnote.very_high { --c: #d32f2f; }
+        .uvnote ha-icon { flex: none; --mdc-icon-size: 20px; color: var(--c); }
         .rows { padding: 4px 8px 8px; position: relative; z-index: 1; }
         .row { display: flex; gap: 12px; padding: 10px 8px; border-radius: 12px; cursor: pointer; outline: none; }
         .row:hover, .row:focus-visible { background: var(--secondary-background-color, rgba(0,0,0,.04)); }
@@ -259,13 +303,14 @@ class HiihtoladutCard extends HTMLElement {
         <div class="header">
           <div class="htop">
             <div class="title"><ha-icon icon="mdi:ski-cross-country"></ha-icon>${esc(title)}</div>
-            <div class="pills">${weatherHtml}${snowHtml}</div>
+            <div class="pills">${weatherHtml}${snowHtml}${uvPill}</div>
           </div>
         </div>
+        ${uvNote}
         <div class="rows">${this._config.entities.map((id) => this._row(id, t)).join("")}</div>
         ${footer ? `<div class="footer">${esc(footer)}</div>` : ""}
       </ha-card>`;
-    this.shadowRoot.querySelectorAll(".row[data-entity]").forEach((el) => {
+    this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
       const open = () => this._moreInfo(el.dataset.entity);
       el.addEventListener("click", open);
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
@@ -279,7 +324,7 @@ if (!customElements.get("hiihtoladut-card")) {
   window.customCards.push({
     type: "hiihtoladut-card",
     name: "Suomen hiihtoladut",
-    description: "Ski trail status, last grooming, weather and snow depth.",
+    description: "Ski trail status, last grooming, weather, snow depth and UV warning.",
     preview: true,
     documentationURL: "https://github.com/PilcQ/ha-suomen-hiihtoladut#dashboard-card",
   });

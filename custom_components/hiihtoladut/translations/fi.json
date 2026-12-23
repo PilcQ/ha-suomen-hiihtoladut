@@ -145,6 +145,29 @@
           }
         }
       },
+      "uv_index": {
+        "name": "UV-indeksi",
+        "state_attributes": {
+          "level": {
+            "name": "Taso",
+            "state": {
+              "low": "Heikko",
+              "moderate": "Kohtalainen",
+              "high": "Voimakas",
+              "very_high": "Hyvin voimakas"
+            }
+          },
+          "station": {
+            "name": "Mittausasema"
+          },
+          "distance_km": {
+            "name": "Etäisyys asemalle (km)"
+          },
+          "observed": {
+            "name": "Havaintoaika"
+          }
+        }
+      },
       "open_km": {
         "name": "Avoinna km"
       },

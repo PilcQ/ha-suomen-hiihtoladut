@@ -1,0 +1,65 @@
+blueprint:
+  name: Latu kunnostettu – ilmoitus
+  description: >-
+    Lähettää puhelimeen ilmoituksen, kun seurattu latu on kunnostettu,
+    esimerkiksi "Paloheinä 5 km kunnostettu klo 6.45". Tarvitsee Suomen
+    hiihtoladut -integraation.
+
+
+    Sends a phone notification when a followed ski trail has been groomed.
+  domain: automation
+  author: PilcQ
+  source_url: https://github.com/PilcQ/ha-suomen-hiihtoladut/blob/main/blueprints/automation/hiihtoladut/latu_kunnostettu.yaml
+  homeassistant:
+    min_version: "2025.11.0"
+  input:
+    trails:
+      name: Ladut
+      description: Ladut, joiden kunnostuksesta ilmoitetaan ("Viimeksi kunnostettu"-sensorit).
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: hiihtoladut
+              domain: sensor
+              device_class: timestamp
+    notify_device:
+      name: Puhelin
+      description: Home Assistant -sovelluksella varustettu laite, johon ilmoitus lähetetään.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    title:
+      name: Otsikko
+      description: Ilmoituksen otsikko.
+      default: Latu kunnostettu
+      selector:
+        text: {}
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input trails
+
+conditions:
+  # Only a newer grooming time: not a restart, an unavailable value or a correction backwards.
+  - condition: template
+    value_template: >-
+      {% set old = as_datetime(trigger.from_state.state, none) if trigger.from_state else none %}
+      {% set new = as_datetime(trigger.to_state.state, none) if trigger.to_state else none %}
+      {{ old is not none and new is not none and new > old }}
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: !input title
+    message: >-
+      {% set dev = device_id(trigger.entity_id) %}
+      {% set name = (device_attr(dev, 'name_by_user') or device_attr(dev, 'name')) if dev
+         else trigger.to_state.name %}
+      {% set time = trigger.to_state.state | as_datetime | as_local %}
+      {{ name }} kunnostettu {{ '' if time.date() == now().date() else time.day ~ '.' ~ time.month ~ '. ' }}klo {{ time.hour }}.{{ '%02d' | format(time.minute) }}

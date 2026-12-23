@@ -21,7 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 FMI_WFS_URL = "https://opendata.fmi.fi/wfs"
 OBSERVATIONS = "fmi::observations::weather::simple"
 FORECAST = "fmi::forecast::edited::weather::scandinavia::point::simple"
-NS = {"BsWfs": "http://xml.fmi.fi/schema/wfs/2.0"}
+NS = {"BsWfs": "http://xml.fmi.fi/schema/wfs/2.0", "gml": "http://www.opengis.net/gml/3.2"}
 TIMEOUT = ClientTimeout(total=30)
 SCAN_INTERVAL = timedelta(minutes=30)
 FORECAST_HOURS = 24
@@ -80,6 +80,7 @@ class FmiWeather:
     humidity: float | None = None
     observed: datetime | None = None
     condition: str | None = None
+    position: tuple[float, float] | None = None
     forecast: list[ForecastHour] = field(default_factory=list)
 
 
@@ -112,6 +113,17 @@ def parse_series(xml: str) -> dict[str, list[tuple[datetime, float]]]:
     return dict(series)
 
 
+def parse_position(xml: str) -> tuple[float, float] | None:
+    """Latitude and longitude of the first element: where FMI places the municipality."""
+    for el in ET.fromstring(xml).iter(f"{{{NS['gml']}}}pos"):
+        try:
+            lat, lon = map(float, (el.text or "").split())
+        except ValueError:
+            continue
+        return lat, lon
+    return None
+
+
 def build_weather(observations: str | None, forecast: str | None, now: datetime) -> FmiWeather:
     """Combine an observation and a forecast response."""
     weather = FmiWeather()
@@ -123,6 +135,7 @@ def build_weather(observations: str | None, forecast: str | None, now: datetime)
     if rh := obs.get("rh"):
         weather.humidity = rh[-1][1]
 
+    weather.position = parse_position(forecast) if forecast else None
     fc = parse_series(forecast) if forecast else {}
     temps = dict(fc.get("Temperature", []))
     symbols = dict(fc.get("WeatherSymbol3", []))
@@ -208,6 +221,8 @@ class FmiWeatherCoordinator(DataUpdateCoordinator[FmiWeather | None]):
         # remember the first one that FMI recognises.
         self.places = places
         self.place: str | None = None
+        # Kept over failed updates, for the nearest UV station.
+        self.position: tuple[float, float] | None = None
 
     async def _async_update_data(self) -> FmiWeather | None:
         candidates = [self.place] if self.place else self.places
@@ -215,6 +230,7 @@ class FmiWeatherCoordinator(DataUpdateCoordinator[FmiWeather | None]):
             for place in candidates:
                 if (data := await async_fetch_weather(self._session, place)) is not None:
                     self.place = place
+                    self.position = data.position or self.position
                     return data
         except FmiWeatherError as err:
             raise UpdateFailed(str(err)) from err
