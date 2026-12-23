@@ -24,6 +24,8 @@ Follow the condition of Finnish cross-country ski trails in Home Assistant: is t
 
 > **Suomeksi:** Integraatio tuo kotikuntasi latujen kunnon ja viimeisimmän kunnostusajan Home Assistantiin, jotta saat ilmoituksen heti, kun lähilatu on ajettu.
 
+> 🌐 **Suomeksi, kuvien kanssa:** [mitä integraatio tekee ja miten saat sen käyttöön](https://www.kulppalabs.fi/home-assistant/suomen-hiihtoladut/) · *Introduction in Finnish at Kulppa Labs*
+
 ## Data sources
 
 The integration is modular: every data source is a provider behind one shared interface.
@@ -193,6 +195,8 @@ A new data source is a class that subclasses `TrailProvider` in `custom_componen
 This is a community project. It is not affiliated with the municipalities or the services whose data it reads. Trail data is only as up to date as the source.
 
 ## Support
+
+More integrations and phone apps for Finland: [Kulppa Labs](https://www.kulppalabs.fi/home-assistant/).
 
 If you run into a problem or want support for your municipality, please [open an issue](https://github.com/PilcQ/ha-suomen-hiihtoladut/issues).
 
