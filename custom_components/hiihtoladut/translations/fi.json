@@ -123,6 +123,13 @@
           "segments": {
             "name": "Osuuksia"
           },
+          "source_status": {
+            "name": "Lähteen ilmoittama tila",
+            "state": {
+              "groomed": "Kunnostettu",
+              "open": "Avoinna"
+            }
+          },
           "segments_open": {
             "name": "Osuuksia käytössä"
           }

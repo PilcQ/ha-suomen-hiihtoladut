@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import logging
 import math
@@ -20,10 +20,16 @@ _LOGGER = logging.getLogger(__name__)
 FMI_WFS_URL = "https://opendata.fmi.fi/wfs"
 STORED_QUERY = "fmi::observations::weather::simple"
 PARAMETER = "snow_aws"
+TEMPERATURE = "t2m"
 NS = {"BsWfs": "http://xml.fmi.fi/schema/wfs/2.0", "gml": "http://www.opengis.net/gml/3.2"}
 TIMEOUT = ClientTimeout(total=30)
 SCAN_INTERVAL = timedelta(hours=1)
+#: A snow depth older than this is not shown.
 LOOKBACK = timedelta(hours=12)
+#: Temperatures are read over this time to tell a lasting thaw from a mild day.
+THAW_PERIOD = timedelta(hours=72)
+#: Hourly temperatures needed for that, so that gaps do not invent a thaw.
+THAW_MIN_VALUES = 60
 
 
 class SnowDepthError(Exception):
@@ -38,24 +44,42 @@ class SnowDepth:
     observed: datetime
     latitude: float | None = None
     longitude: float | None = None
+    #: Mean temperature of the last three days, None when too few measurements.
+    mean_temperature: float | None = None
+
+    def thawed(self, now: datetime) -> bool:
+        """No natural snow is left, and it has been above zero for three days."""
+        return (
+            self.depth_cm == 0
+            and self.mean_temperature is not None
+            and self.mean_temperature > 0
+            and now - self.observed <= LOOKBACK
+        )
 
 
 def parse_snow_depth(xml: str) -> SnowDepth | None:
     """Return the newest valid observation from an FMI simple-feature response."""
     root = ET.fromstring(xml)
     latest: SnowDepth | None = None
+    temperatures: list[float] = []
     for element in root.iter(f"{{{NS['BsWfs']}}}BsWfsElement"):
         value = element.findtext("BsWfs:ParameterValue", namespaces=NS)
         time = element.findtext("BsWfs:Time", namespaces=NS)
         if value is None or time is None:
             continue
         try:
-            depth = float(value)
+            number = float(value)
         except ValueError:
             continue
         observed = dt_util.parse_datetime(time)
         # FMI reports NaN when no measurement, and -1 for "no snow cover".
-        if observed is None or math.isnan(depth):
+        if observed is None or math.isnan(number):
+            continue
+        name = element.findtext("BsWfs:ParameterName", namespaces=NS)
+        if name == TEMPERATURE:
+            temperatures.append(number)
+            continue
+        if name != PARAMETER:
             continue
         lat = lon = None
         if pos := element.findtext(".//gml:pos", namespaces=NS):
@@ -63,7 +87,9 @@ def parse_snow_depth(xml: str) -> SnowDepth | None:
             if len(parts) == 2:
                 lat, lon = float(parts[0]), float(parts[1])
         if latest is None or observed > latest.observed:
-            latest = SnowDepth(max(depth, 0.0), observed, lat, lon)
+            latest = SnowDepth(max(number, 0.0), observed, lat, lon)
+    if latest is not None and len(temperatures) >= THAW_MIN_VALUES:
+        latest = replace(latest, mean_temperature=sum(temperatures) / len(temperatures))
     return latest
 
 
@@ -75,9 +101,9 @@ async def async_fetch_snow_depth(session: ClientSession, place: str) -> SnowDept
         "request": "getFeature",
         "storedquery_id": STORED_QUERY,
         "place": place,
-        "parameters": PARAMETER,
+        "parameters": f"{PARAMETER},{TEMPERATURE}",
         "timestep": "60",
-        "starttime": (dt_util.utcnow() - LOOKBACK).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "starttime": (dt_util.utcnow() - THAW_PERIOD).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     try:
         async with session.get(FMI_WFS_URL, params=params, timeout=TIMEOUT) as resp:
@@ -89,9 +115,13 @@ async def async_fetch_snow_depth(session: ClientSession, place: str) -> SnowDept
     except (ClientError, TimeoutError) as err:
         raise SnowDepthError(f"FMI request failed: {err}") from err
     try:
-        return await asyncio.to_thread(parse_snow_depth, text)
+        snow = await asyncio.to_thread(parse_snow_depth, text)
     except ET.ParseError as err:
         raise SnowDepthError(f"FMI returned invalid XML: {err}") from err
+    if snow is not None and dt_util.utcnow() - snow.observed > LOOKBACK:
+        # The longer temperature period must not bring back an old snow depth.
+        return None
+    return snow
 
 
 class SnowDepthCoordinator(DataUpdateCoordinator[SnowDepth | None]):

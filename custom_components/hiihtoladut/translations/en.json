@@ -123,6 +123,13 @@
           "segments": {
             "name": "Segments"
           },
+          "source_status": {
+            "name": "Status given by the source",
+            "state": {
+              "groomed": "Groomed",
+              "open": "Open"
+            }
+          },
           "segments_open": {
             "name": "Segments in use"
           }

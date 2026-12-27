@@ -142,7 +142,13 @@ class TrailEntity(CoordinatorEntity[HiihtoladutCoordinator]):
 
     @property
     def _trail(self) -> Trail | None:
-        return self.coordinator.data.get(self._trail_id)
+        return self.coordinator.trail(self._trail_id)
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the snow depth too: it can put the trail's status in doubt."""
+        await super().async_added_to_hass()
+        if (snow := self.coordinator.snow) is not None:
+            self.async_on_remove(snow.async_add_listener(self._handle_coordinator_update))
 
     @property
     def available(self) -> bool:
@@ -301,8 +307,14 @@ class AreaOpenKmSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
         self._attr_unique_id = f"{entry.unique_id}_open_km"
         self._attr_device_info = area_device(entry)
 
+    async def async_added_to_hass(self) -> None:
+        """Follow the snow depth too: it can put a trail's status in doubt."""
+        await super().async_added_to_hass()
+        if (snow := self.coordinator.snow) is not None:
+            self.async_on_remove(snow.async_add_listener(self._handle_coordinator_update))
+
     def _values(self) -> list[float]:
-        trails = (self.coordinator.data.get(t) for t in self._trail_ids)
+        trails = (self.coordinator.trail(t) for t in self._trail_ids)
         return [km for t in trails if t is not None and (km := t.km_open) is not None]
 
     @property
@@ -314,7 +326,7 @@ class AreaOpenKmSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """How many followed trails are open."""
-        trails = [self.coordinator.data.get(t) for t in self._trail_ids]
+        trails = [self.coordinator.trail(t) for t in self._trail_ids]
         return {
             "trails_open": sum(1 for t in trails if t is not None and t.is_open),
             "trails_total": len(self._trail_ids),
