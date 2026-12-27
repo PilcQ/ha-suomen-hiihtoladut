@@ -49,12 +49,13 @@ async def async_get_config_entry_diagnostics(
             trail_id: {
                 "name": trail.name,
                 "status": trail.status.value,
+                "source_status": trail.extra.get("source_status"),
                 "last_groomed": trail.last_groomed.isoformat() if trail.last_groomed else None,
                 "length_km": trail.length_km,
                 "open_km": trail.open_km,
             }
             for trail_id in followed
-            if (trail := coordinator.data.get(trail_id))
+            if (trail := coordinator.trail(trail_id))
         },
         "snow_update_success": coordinator.snow.last_update_success if coordinator.snow else None,
         "weather_update_success": (

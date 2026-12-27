@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import pytest
@@ -21,6 +22,12 @@ from custom_components.hiihtoladut.snow import (
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SNOW_XML = (FIXTURES / "fmi_snow.xml").read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def at_observation_time(freezer: FrozenDateTimeFactory) -> None:
+    """Old observations are ignored, so run at the time of the fixture."""
+    freezer.move_to("2026-12-15T08:00:00+00:00")
 
 
 def test_parse_latest_valid() -> None:
@@ -44,6 +51,14 @@ async def test_fetch(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -
     snow = await async_fetch_snow_depth(async_get_clientsession(hass), "kuopio")
     assert snow.depth_cm == 6.0
     assert aioclient_mock.mock_calls[0][1].query["place"] == "kuopio"
+
+
+async def test_fetch_ignores_old_depth(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    freezer.move_to("2026-12-16T08:00:00+00:00")
+    aioclient_mock.get(FMI_WFS_URL, text=SNOW_XML)
+    assert await async_fetch_snow_depth(async_get_clientsession(hass), "kuopio") is None
 
 
 async def test_fetch_unknown_place(

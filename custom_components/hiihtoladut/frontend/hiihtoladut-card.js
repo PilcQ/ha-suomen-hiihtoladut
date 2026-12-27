@@ -11,11 +11,12 @@
  *   uv_entity: sensor.kuopio_uv_index       # optional, found automatically
  *   uv_min: 3                               # optional, lowest UV index to warn about
  */
-const CARD_VERSION = "0.8.3";
+const CARD_VERSION = "0.8.4";
 
 const TEXT = {
   fi: {
-    groomed: "Kunnostettu", open: "Avoinna", closed: "Suljettu", unknown: "Tuntematon",
+    groomed: "Kunnostettu", open: "Avoinna", closed: "Suljettu", unknown: "Tuntematon", unsure: "Epävarma",
+    unsure_note: "Lähteen mukaan avoinna, mutta tietoa ei ole vahvistettu ja lumi on sulanut suojasäässä.",
     never: "Ei kunnostustietoa", ago: "sitten", now: "juuri nyt",
     min: "min", h: "h", d: "pv",
     classic: "Perinteinen", freestyle: "Vapaa", both: "Perinteinen + vapaa",
@@ -31,7 +32,8 @@ const TEXT = {
     uv_high_tip: "Suojaudu auringolta, lumi heijastaa säteilyä", uv_very_high_tip: "Vältä keskipäivän aurinkoa",
   },
   en: {
-    groomed: "Groomed", open: "Open", closed: "Closed", unknown: "Unknown",
+    groomed: "Groomed", open: "Open", closed: "Closed", unknown: "Unknown", unsure: "Uncertain",
+    unsure_note: "Open according to the source, but not confirmed, and the snow has melted in mild weather.",
     never: "No grooming data", ago: "ago", now: "just now",
     min: "min", h: "h", d: "d",
     classic: "Classic", freestyle: "Freestyle", both: "Classic + freestyle",
@@ -219,16 +221,20 @@ class HiihtoladutCard extends HTMLElement {
     if (a.lit) chips.push(`<span class="chip"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon>${esc(t.lit)}</span>`);
     if (a.condition) chips.push(`<span class="chip"><ha-icon icon="mdi:snowflake"></ha-icon>${esc(a.condition)}</span>`);
     const notes = this._config.show_notes && a.notes ? `<div class="notes">${esc(a.notes)}</div>` : "";
+    // The source says open, but the integration found no recent proof of it.
+    const unsure = status === "unknown" && a.source_status;
+    const doubt = unsure ? `<div class="notes">${esc(t.unsure_note)}</div>` : "";
     return `
       <div class="row" data-entity="${esc(id)}" tabindex="0" role="button">
         <div class="badge" style="--c:${s.color}"><ha-icon icon="${s.icon}"></ha-icon></div>
         <div class="main">
           <div class="top">
             <span class="name">${esc(name)}</span>
-            <span class="status" style="--c:${s.color}">${esc(t[status])}</span>
+            <span class="status" style="--c:${s.color}">${esc(unsure ? t.unsure : t[status])}</span>
           </div>
           <div class="age"><span class="dot" style="background:${ageColor}"></span>${esc(age.text)}</div>
           ${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}
+          ${doubt}
           ${notes}
         </div>
       </div>`;

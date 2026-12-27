@@ -64,6 +64,12 @@ class Trail:
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
+    def confirmed_at(self) -> datetime | None:
+        """Latest time the source says someone worked on or checked the trail."""
+        times = (self.last_groomed, self.extra.get("condition_updated"))
+        return max((t for t in times if isinstance(t, datetime)), default=None)
+
+    @property
     def is_open(self) -> bool | None:
         """True when skiable, False when closed, None when not known."""
         if self.status is TrailStatus.UNKNOWN:

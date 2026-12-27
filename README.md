@@ -42,13 +42,23 @@ Data is fetched straight from each source, by default every 30 minutes (hourly f
 
 The map services report each short trail segment separately. A trail counts as open when at least 60 % of its length, or at least 2 km, is in use, so a single stray segment does not flip the status.
 
+### When an open trail is shown as unknown
+
+Some sources leave a trail "in use" for weeks, or do not tell when it was last checked. The integration therefore compares every open trail with the measurements of the nearest Finnish Meteorological Institute station. The status becomes `unknown` when all of these are true:
+
+- there is no natural snow left at the station
+- the average temperature of the last three days is above zero
+- the source has not reported grooming or a checked condition within three days
+
+The trail is not shown as closed, because artificial snow can outlast natural snow. What the source says is kept in the `source_status` attribute, and the card shows the trail as *Uncertain*. The status returns by itself when the weather or the source's data changes.
+
 ## Entities
 
 Each followed trail becomes a device with these sensors:
 
 | Sensor | Description |
 | --- | --- |
-| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description`, `maintenance_source` |
+| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description`, `maintenance_source`, `source_status` (only when [the status is in doubt](#when-an-open-trail-is-shown-as-unknown)) |
 | Last groomed | Timestamp of the latest grooming, ready for automations |
 | In use (binary sensor) | `on` when the trail is open or groomed, `off` when closed. Attributes: `open_km`, `length_km`, `area_weather_entity` |
 | Open km | Kilometres of the trail in use now (counted per segment where the source reports segments, otherwise the whole length of an open trail) |
@@ -164,7 +174,7 @@ Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha
 | --- | --- |
 | "Could not reach the data source" | The municipality's service may be down. Try again later. |
 | A notice in **Settings → Repairs** | See [Notices when a source breaks](#notices-when-a-source-breaks). If the trail data has changed, update the integration, or report the problem with the diagnostics. |
-| A trail is `unknown` | The source does not report a status for it at the moment. |
+| A trail is `unknown` | The source does not report a status for it at the moment, or its "open" [is in doubt after a thaw](#when-an-open-trail-is-shown-as-unknown). |
 | A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. |
 | The card does not show up | Reload the page without the cache (Ctrl+F5), or restart the mobile app. |
 

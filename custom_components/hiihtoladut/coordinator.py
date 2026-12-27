@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from dataclasses import replace
+from datetime import datetime, timedelta
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -13,13 +14,35 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_AREA, CONF_SCAN_INTERVAL, CONF_TRAILS, DEFAULT_SCAN_INTERVAL, DOMAIN
 from .fmi_weather import FmiWeatherCoordinator
 from .health import CHANGED, UNREACHABLE, async_get_health
-from .providers import ProviderDataError, ProviderError, Trail, TrailProvider
-from .snow import SnowDepthCoordinator
+from .providers import ProviderDataError, ProviderError, Trail, TrailProvider, TrailStatus
+from .snow import SnowDepth, SnowDepthCoordinator
 from .uv import UvCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
+#: An open trail that its source confirmed within this time is trusted in any weather.
+CONFIRMED_WINDOW = timedelta(hours=72)
+
 type HiihtoladutConfigEntry = ConfigEntry[HiihtoladutCoordinator]
+
+
+def review(trail: Trail, snow: SnowDepth | None, now: datetime) -> Trail:
+    """Turn an open trail into unknown when only an old or undated claim supports it.
+
+    Some sources leave a trail "in use" for weeks, or never say when it was last
+    checked. After a lasting thaw such a claim proves nothing. It does not prove
+    the trail closed either: artificial snow can outlast the natural snow.
+    """
+    if not trail.is_open or snow is None or not snow.thawed(now):
+        return trail
+    if trail.confirmed_at is not None and now - trail.confirmed_at <= CONFIRMED_WINDOW:
+        return trail
+    return replace(
+        trail,
+        status=TrailStatus.UNKNOWN,
+        open_km=None,
+        extra=trail.extra | {"source_status": trail.status.value},
+    )
 
 
 class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
@@ -51,6 +74,13 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
         self.snow: SnowDepthCoordinator | None = None
         self.weather: FmiWeatherCoordinator | None = None
         self.uv: UvCoordinator | None = None
+
+    def trail(self, trail_id: str) -> Trail | None:
+        """Return a trail with its status checked against the weather."""
+        trail = self.data.get(trail_id)
+        if trail is None:
+            return None
+        return review(trail, self.snow.data if self.snow else None, dt_util.utcnow())
 
     async def _async_update_data(self) -> dict[str, Trail]:
         entry, source = self.config_entry, self.provider.name
