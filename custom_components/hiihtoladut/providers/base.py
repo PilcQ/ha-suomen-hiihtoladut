@@ -11,7 +11,7 @@ from enum import StrEnum
 import json
 from typing import Any
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from homeassistant.util import dt as dt_util
 
 #: A trail counts as freshly groomed for this long after maintenance.
@@ -163,9 +163,13 @@ class TrailProvider(ABC):
                 resp.raise_for_status()
                 body = await resp.read()
         except (ClientError, TimeoutError) as err:
-            # A timeout has no message of its own.
-            record["error"] = str(err) or type(err).__name__
-            raise ProviderError(f"{self.name}: request to {url} failed: {record['error']}") from err
+            # The text of the error can hold the whole query, so only its kind is kept.
+            record["error"] = (
+                f"HTTP {err.status}" if isinstance(err, ClientResponseError) else type(err).__name__
+            )
+            raise ProviderError(
+                f"{self.name}: request to {url} failed: {record['error']}"
+            ) from None
         record["bytes"] = len(body)
         return body
 
@@ -174,8 +178,8 @@ class TrailProvider(ABC):
         body = await self._get(url, params)
         try:
             data = await asyncio.to_thread(json.loads, body)
-        except ValueError as err:
-            raise ProviderDataError(f"{self.name}: {url} did not return JSON: {err}") from err
+        except ValueError:
+            raise ProviderDataError(f"{self.name}: {url} did not return JSON") from None
         self.responses[url.partition("?")[0]]["structure"] = describe(data)
         return data
 
@@ -186,8 +190,8 @@ class TrailProvider(ABC):
         charset = content_type.lower().partition("charset=")[2].partition(";")[0].strip(" \"'")
         try:
             return body.decode(charset or "utf-8")
-        except (LookupError, UnicodeDecodeError) as err:
-            raise ProviderDataError(f"{self.name}: {url} is not readable text: {err}") from err
+        except (LookupError, UnicodeDecodeError):
+            raise ProviderDataError(f"{self.name}: {url} is not readable text") from None
 
     @abstractmethod
     async def async_get_areas(self) -> list[Area]:

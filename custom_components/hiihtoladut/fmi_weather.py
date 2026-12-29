@@ -10,7 +10,7 @@ import logging
 import math
 from xml.etree import ElementTree as ET
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -167,13 +167,16 @@ async def _query(
     }
     try:
         async with session.get(FMI_WFS_URL, params=query, timeout=TIMEOUT) as resp:
-            text = await resp.text()
+            text = await asyncio.to_thread((await resp.read()).decode, resp.charset or "utf-8")
             if resp.status == 400 and "No locations found" in text:
                 return None
             resp.raise_for_status()
             return text
     except (ClientError, TimeoutError) as err:
-        raise FmiWeatherError(f"FMI request failed: {err}") from err
+        reason = (
+            f"HTTP {err.status}" if isinstance(err, ClientResponseError) else type(err).__name__
+        )
+        raise FmiWeatherError(f"FMI request failed: {reason}") from None
 
 
 async def async_fetch_weather(session: ClientSession, place: str) -> FmiWeather | None:
