@@ -13,12 +13,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+import json
 import logging
 import math
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -138,9 +139,12 @@ async def async_fetch_uv(session: ClientSession) -> list[UvReading]:
     try:
         async with session.get(FMI_WFS_URL, params=params, timeout=TIMEOUT) as resp:
             resp.raise_for_status()
-            text = await resp.text()
+            text = await asyncio.to_thread((await resp.read()).decode, resp.charset or "utf-8")
     except (ClientError, TimeoutError) as err:
-        raise UvError(f"FMI request failed: {err}") from err
+        reason = (
+            f"HTTP {err.status}" if isinstance(err, ClientResponseError) else type(err).__name__
+        )
+        raise UvError(f"FMI request failed: {reason}") from None
     try:
         return await asyncio.to_thread(parse_uv, text)
     except ET.ParseError as err:
@@ -205,7 +209,7 @@ def parse_forecast(data: dict[str, Any], fetched: datetime) -> UvForecast:
             if value is not None
         ]
     except (KeyError, TypeError, ValueError) as err:
-        raise UvError(f"Open-Meteo returned unexpected data: {err!r}") from err
+        raise UvError(f"Open-Meteo returned unexpected data: {type(err).__name__}") from None
     if not hours:
         raise UvError("Open-Meteo returned no UV index")
     return UvForecast(fetched, hours)
@@ -225,7 +229,7 @@ async def async_fetch_forecast(session: ClientSession, position: tuple[float, fl
         async with session.get(OPEN_METEO_URL, params=params, timeout=TIMEOUT) as resp:
             if resp.status != 200:
                 raise UvError(f"Open-Meteo answered with status {resp.status}")
-            data = await resp.json()
+            data = await asyncio.to_thread(json.loads, await resp.read())
     except (ClientError, TimeoutError, ValueError) as err:
         raise UvError(f"Open-Meteo request failed: {type(err).__name__}") from err
     return parse_forecast(data, dt_util.utcnow())

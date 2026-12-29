@@ -9,7 +9,7 @@ import logging
 import math
 from xml.etree import ElementTree as ET
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -107,13 +107,16 @@ async def async_fetch_snow_depth(session: ClientSession, place: str) -> SnowDept
     }
     try:
         async with session.get(FMI_WFS_URL, params=params, timeout=TIMEOUT) as resp:
-            text = await resp.text()
+            text = await asyncio.to_thread((await resp.read()).decode, resp.charset or "utf-8")
             if resp.status == 400 and "No locations found" in text:
                 _LOGGER.debug("FMI has no location for %s", place)
                 return None
             resp.raise_for_status()
     except (ClientError, TimeoutError) as err:
-        raise SnowDepthError(f"FMI request failed: {err}") from err
+        reason = (
+            f"HTTP {err.status}" if isinstance(err, ClientResponseError) else type(err).__name__
+        )
+        raise SnowDepthError(f"FMI request failed: {reason}") from None
     try:
         snow = await asyncio.to_thread(parse_snow_depth, text)
     except ET.ParseError as err:
