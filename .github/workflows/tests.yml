@@ -42,3 +42,4 @@ jobs:
           constraints="$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')"
           pip install -c "$constraints" habluetooth
       - run: pytest
+      - uses: PilcQ/ha-shared/guard@main
