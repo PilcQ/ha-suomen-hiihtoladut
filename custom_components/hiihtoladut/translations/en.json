@@ -40,7 +40,11 @@
   },
   "options": {
     "abort": {
-      "not_loaded": "The trail list is not available, because this area is not loaded. The data source may be down. Try again when the area works again."
+      "not_loaded": "The trail list is not available, because this area is not loaded. The data source may be down. Try again when the area works again.",
+      "no_trails": "The data source lists no trails for this area right now. Your followed trails are kept. Try again later."
+    },
+    "error": {
+      "no_selection": "Pick at least one trail."
     },
     "step": {
       "init": {
