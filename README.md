@@ -177,6 +177,7 @@ Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha
 | A trail is `unknown` | The source does not report a status for it at the moment, or its "open" [is in doubt after a thaw](#when-an-open-trail-is-shown-as-unknown). |
 | A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. The missing trail is dropped when you save. |
 | **Configure** says the area is not loaded | The source did not answer when Home Assistant started. Setup is retried automatically; try again when the area works. |
+| **Configure** says the source lists no trails | The source returned an empty list, often only for a while. Your followed trails are kept; try again later. |
 | The card does not show up | Reload the page without the cache (Ctrl+F5), or restart the mobile app. |
 
 When you report a problem, you can attach the diagnostics: the menu (⋮) of the area → **Download diagnostics**. It also works when the source is down. The file names the area and the trails you follow, tells when the source last worked and describes the structure of its latest responses, but holds no coordinates.

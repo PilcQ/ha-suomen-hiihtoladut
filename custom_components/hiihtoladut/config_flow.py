@@ -261,16 +261,22 @@ class HiihtoladutOptionsFlow(OptionsFlowWithReload):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage the options."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            if user_input[CONF_TRAILS]:
+                return self.async_create_entry(data=user_input)
+            errors["base"] = "no_selection"
 
         if self.config_entry.state is not ConfigEntryState.LOADED:
             # The trail list comes from the coordinator, which exists only after setup.
             return self.async_abort(reason="not_loaded")
 
         coordinator = self.config_entry.runtime_data
+        if not coordinator.data:
+            # Saving now would drop every followed trail.
+            return self.async_abort(reason="no_trails")
         trails = list(coordinator.data.values())
-        current = self.config_entry.options
+        current = {**self.config_entry.options, **(user_input or {})}
         # A trail the source no longer lists has no checkbox, and the form would be refused.
         followed = [t for t in current.get(CONF_TRAILS, []) if t in coordinator.data]
         return self.async_show_form(
@@ -301,4 +307,5 @@ class HiihtoladutOptionsFlow(OptionsFlowWithReload):
                     ),
                 }
             ),
+            errors=errors,
         )

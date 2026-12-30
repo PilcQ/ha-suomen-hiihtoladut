@@ -40,7 +40,11 @@
   },
   "options": {
     "abort": {
-      "not_loaded": "Latuluettelo ei ole saatavilla, koska aluetta ei ole ladattu. Tietolähteessä voi olla katko. Yritä uudelleen, kun alue toimii taas."
+      "not_loaded": "Latuluettelo ei ole saatavilla, koska aluetta ei ole ladattu. Tietolähteessä voi olla katko. Yritä uudelleen, kun alue toimii taas.",
+      "no_trails": "Tietolähde ei listaa nyt yhtään latua tälle alueelle. Seuratut ladut säilyvät. Yritä myöhemmin uudelleen."
+    },
+    "error": {
+      "no_selection": "Valitse vähintään yksi latu."
     },
     "step": {
       "init": {
