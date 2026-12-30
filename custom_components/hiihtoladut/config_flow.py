@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -263,16 +264,20 @@ class HiihtoladutOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
 
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            # The trail list comes from the coordinator, which exists only after setup.
+            return self.async_abort(reason="not_loaded")
+
         coordinator = self.config_entry.runtime_data
         trails = list(coordinator.data.values())
         current = self.config_entry.options
+        # A trail the source no longer lists has no checkbox, and the form would be refused.
+        followed = [t for t in current.get(CONF_TRAILS, []) if t in coordinator.data]
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Required(
-                        CONF_TRAILS, default=current.get(CONF_TRAILS, [])
-                    ): _trail_selector(trails),
+                    vol.Required(CONF_TRAILS, default=followed): _trail_selector(trails),
                     vol.Required(
                         CONF_SCAN_INTERVAL,
                         default=current.get(
