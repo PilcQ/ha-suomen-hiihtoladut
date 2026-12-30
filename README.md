@@ -9,7 +9,7 @@
 
 [![Validate](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/validate.yml/badge.svg)](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/validate.yml)
 [![Tests](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/tests.yml/badge.svg)](https://github.com/PilcQ/ha-suomen-hiihtoladut/actions/workflows/tests.yml)
-[![Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)
+[![Marketplace](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg?logo=homeassistant&logoColor=white)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)
 [![Release](https://img.shields.io/github/v/release/PilcQ/ha-suomen-hiihtoladut)](https://github.com/PilcQ/ha-suomen-hiihtoladut/releases)
 [![License](https://img.shields.io/github/license/PilcQ/ha-suomen-hiihtoladut)](LICENSE)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.11%2B-blue.svg?logo=homeassistant)](https://www.home-assistant.io/)
@@ -22,7 +22,7 @@
 
 Follow the condition of Finnish cross-country ski trails in Home Assistant: is the trail open, when was it last groomed, and which style it is groomed for. Get a notification on your phone as soon as your local trail has been groomed.
 
-> **Suomeksi:** Integraatio tuo kotikuntasi latujen kunnon ja viimeisimmän kunnostusajan Home Assistantiin, jotta saat ilmoituksen heti, kun lähilatu on ajettu.
+> **Suomeksi:** Integraatio tuo kotikuntasi latujen kunnon ja viimeisimmän kunnostusajan Home Assistantiin, jotta saat ilmoituksen heti, kun lähilatu on ajettu. Löydät sen Home Assistantin Marketplacesta nimellä **Suomen hiihtoladut**.
 
 > 🌐 **Suomeksi, kuvien kanssa:** [mitä integraatio tekee ja miten saat sen käyttöön](https://www.kulppalabs.fi/home-assistant/suomen-hiihtoladut/) · *Introduction in Finnish at Kulppa Labs*
 
@@ -151,6 +151,8 @@ When the UV index is at least 3, or will be later today, the header shows it in 
 ## Installation
 
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-suomen-hiihtoladut&category=integration)
+
+The integration is in the default catalog of the Home Assistant Marketplace, so no custom repository is needed. The Marketplace is built into Home Assistant 2026.11 and later.
 
 1. Click the button above, or in Home Assistant go to **Settings → Marketplace** and search for **Suomen hiihtoladut**.
 2. Install the integration.

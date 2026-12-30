@@ -11,7 +11,7 @@
  *   uv_entity: sensor.kuopio_uv_index       # optional, found automatically
  *   uv_min: 3                               # optional, lowest UV index to warn about
  */
-const CARD_VERSION = "0.8.8";
+const CARD_VERSION = "1.0.0";
 
 const TEXT = {
   fi: {
