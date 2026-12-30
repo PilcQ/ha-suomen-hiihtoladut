@@ -92,6 +92,10 @@ PARSERS = [
     "custom_components.hiihtoladut.snow.parse_snow_depth",
     "custom_components.hiihtoladut.fmi_weather.build_weather",
     "custom_components.hiihtoladut.uv.parse_uv",
+    "custom_components.hiihtoladut.uv.parse_forecast",
+    "custom_components.hiihtoladut.providers.base.describe",
+    "custom_components.hiihtoladut.providers.fluent.parse_venues",
+    "custom_components.hiihtoladut.providers.ulkoliikunta.parse_units",
 ]
 
 

@@ -180,7 +180,7 @@ class TrailProvider(ABC):
             data = await asyncio.to_thread(json.loads, body)
         except ValueError:
             raise ProviderDataError(f"{self.name}: {url} did not return JSON") from None
-        self.responses[url.partition("?")[0]]["structure"] = describe(data)
+        self.responses[url.partition("?")[0]]["structure"] = await asyncio.to_thread(describe, data)
         return data
 
     async def _get_text(self, url: str, params: dict[str, str] | None = None) -> str:
@@ -189,7 +189,7 @@ class TrailProvider(ABC):
         content_type = self.responses[url.partition("?")[0]].get("content_type") or ""
         charset = content_type.lower().partition("charset=")[2].partition(";")[0].strip(" \"'")
         try:
-            return body.decode(charset or "utf-8")
+            return await asyncio.to_thread(body.decode, charset or "utf-8")
         except (LookupError, UnicodeDecodeError):
             raise ProviderDataError(f"{self.name}: {url} is not readable text") from None
 
