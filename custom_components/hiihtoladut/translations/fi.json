@@ -39,6 +39,9 @@
     }
   },
   "options": {
+    "abort": {
+      "not_loaded": "Latuluettelo ei ole saatavilla, koska aluetta ei ole ladattu. Tietolähteessä voi olla katko. Yritä uudelleen, kun alue toimii taas."
+    },
     "step": {
       "init": {
         "title": "Latuasetukset",

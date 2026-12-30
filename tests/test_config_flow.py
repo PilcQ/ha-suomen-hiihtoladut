@@ -159,6 +159,38 @@ async def _set_up(hass: HomeAssistant, **options) -> MockConfigEntry:
     return entry
 
 
+async def test_options_flow_drops_missing_trail(hass: HomeAssistant) -> None:
+    """A followed trail the source no longer lists must not block saving."""
+    entry = await _set_up(hass, **{CONF_TRAILS: ["t1", "gone"]})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    trails = next(key for key in result["data_schema"].schema if key == CONF_TRAILS)
+    # Save the form as it was opened, like the frontend does.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_TRAILS: trails.default(), CONF_SCAN_INTERVAL: 60}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options == {CONF_TRAILS: ["t1"], CONF_SCAN_INTERVAL: 60}
+
+
+async def test_options_flow_not_loaded(hass: HomeAssistant) -> None:
+    """While setup is retrying there is no trail list, so Configure explains that."""
+    FakeProvider.fail = True
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="fake_riihimaki",
+        data={CONF_PROVIDER: "fake", CONF_AREA: "riihimaki"},
+        options={CONF_TRAILS: ["t1"]},
+    )
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is config_entries.ConfigEntryState.SETUP_RETRY
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_loaded"
+
+
 def _entities(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, str]:
     """Entity IDs by unique ID."""
     found = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)

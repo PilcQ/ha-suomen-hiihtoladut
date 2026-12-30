@@ -175,7 +175,8 @@ Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha
 | "Could not reach the data source" | The municipality's service may be down. Try again later. |
 | A notice in **Settings → Repairs** | See [Notices when a source breaks](#notices-when-a-source-breaks). If the trail data has changed, update the integration, or report the problem with the diagnostics. |
 | A trail is `unknown` | The source does not report a status for it at the moment, or its "open" [is in doubt after a thaw](#when-an-open-trail-is-shown-as-unknown). |
-| A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. |
+| A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. The missing trail is dropped when you save. |
+| **Configure** says the area is not loaded | The source did not answer when Home Assistant started. Setup is retried automatically; try again when the area works. |
 | The card does not show up | Reload the page without the cache (Ctrl+F5), or restart the mobile app. |
 
 When you report a problem, you can attach the diagnostics: the menu (⋮) of the area → **Download diagnostics**. It also works when the source is down. The file names the area and the trails you follow, tells when the source last worked and describes the structure of its latest responses, but holds no coordinates.
