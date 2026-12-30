@@ -110,6 +110,20 @@ def parse_unit(unit: dict[str, Any], now: datetime) -> Trail:
     )
 
 
+def parse_units(units: list[dict[str, Any]], now: datetime) -> tuple[list[Trail], list[str | None]]:
+    """Parse every unit and collect the condition values. Run in a thread."""
+    trails: list[Trail] = []
+    values: list[str | None] = []
+    for unit in units:
+        try:
+            trails.append(parse_unit(unit, now))
+            condition = _latest(unit.get("observations") or [], "ski_trail_condition")
+            values.append(condition.get("value") if condition else None)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            _LOGGER.debug("Skipping malformed unit %s", unit)
+    return trails, values
+
+
 @register
 class UlkoliikuntaProvider(TrailProvider):
     """Ulkoliikunta.fi / Palvelukartta API (Helsinki region)."""
@@ -147,16 +161,7 @@ class UlkoliikuntaProvider(TrailProvider):
             units.extend(expect(page.get("results"), list, "unit list results"))
             url, params = page.get("next"), None
 
-        now = dt_util.utcnow()
-        trails: list[Trail] = []
-        values: list[str | None] = []
-        for unit in units:
-            try:
-                trails.append(parse_unit(unit, now))
-                condition = _latest(unit.get("observations") or [], "ski_trail_condition")
-                values.append(condition.get("value") if condition else None)
-            except (AttributeError, KeyError, TypeError, ValueError):
-                _LOGGER.debug("Skipping malformed unit %s", unit)
+        trails, values = await asyncio.to_thread(parse_units, units, dt_util.utcnow())
         if units and not trails:
             raise ProviderDataError(f"none of the {len(units)} ski tracks could be read")
         self.data_problem = unrecognised(values, CONDITION_STATUS, "condition values")

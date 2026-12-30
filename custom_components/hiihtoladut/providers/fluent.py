@@ -7,6 +7,7 @@ Finland Outdoors portal lists every domain. Poll gently and expect changes.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from itertools import pairwise
 import logging
@@ -118,6 +119,30 @@ def parse_venue(
     )
 
 
+def parse_venues(
+    features: list[Any],
+    ski_types: Any,
+    statuses: dict[Any, Any],
+    api: str,
+    now: datetime,
+) -> tuple[list[Trail], list[str | None], int]:
+    """Parse the public ski venues. Run in a thread."""
+    trails: list[Trail] = []
+    values: list[str | None] = []
+    malformed = 0
+    for feature in features:
+        props = feature.get("properties") or {}
+        if props.get("typeId") not in ski_types or props.get("isPublic") is False:
+            continue
+        try:
+            trails.append(parse_venue(feature, statuses, api, now))
+            values.append(props.get("status"))
+        except (KeyError, TypeError, ValueError):
+            malformed += 1
+            _LOGGER.debug("Skipping malformed venue %s", props.get("id"))
+    return trails, values, malformed
+
+
 @register
 class FluentProvider(TrailProvider):
     """Fluent Outdoors municipalities and resorts."""
@@ -177,20 +202,14 @@ class FluentProvider(TrailProvider):
         statuses = {s["id"]: s for s in status_list}
         venues = expect(await self._get_json(f"{api}/public/venue/list"), dict, "venues")
 
-        now = dt_util.utcnow()
-        trails: list[Trail] = []
-        values: list[str | None] = []
-        malformed = 0
-        for feature in expect(venues.get("features"), list, "venue features"):
-            props = feature.get("properties") or {}
-            if props.get("typeId") not in ski_types or props.get("isPublic") is False:
-                continue
-            try:
-                trails.append(parse_venue(feature, statuses, api, now))
-                values.append(props.get("status"))
-            except (KeyError, TypeError, ValueError):
-                malformed += 1
-                _LOGGER.debug("Skipping malformed venue %s", props.get("id"))
+        trails, values, malformed = await asyncio.to_thread(
+            parse_venues,
+            expect(venues.get("features"), list, "venue features"),
+            ski_types,
+            statuses,
+            api,
+            dt_util.utcnow(),
+        )
         if malformed and not trails:
             raise ProviderDataError(f"none of the {malformed} ski tracks could be read")
         self.data_problem = unrecognised(values, STATUS_MAP, "status values")

@@ -232,7 +232,7 @@ async def async_fetch_forecast(session: ClientSession, position: tuple[float, fl
             data = await asyncio.to_thread(json.loads, await resp.read())
     except (ClientError, TimeoutError, ValueError) as err:
         raise UvError(f"Open-Meteo request failed: {type(err).__name__}") from err
-    return parse_forecast(data, dt_util.utcnow())
+    return await asyncio.to_thread(parse_forecast, data, dt_util.utcnow())
 
 
 class UvCoordinator(DataUpdateCoordinator[UvData | None]):
