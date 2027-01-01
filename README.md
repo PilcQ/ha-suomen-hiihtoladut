@@ -147,7 +147,7 @@ When Home Assistant is in Finnish, the entity IDs are Finnish too: `sensor.puijo
 | `uv_entity` | UV index sensor (default: the first trail's area) |
 | `uv_min` | Lowest UV index to warn about (default `3`). The card shows nothing about UV when neither the current index nor today's coming peak reaches it |
 
-The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history, or **Map** to open it on the map of the source (for Riihimäki, the front page of the city map). An open trail without tracks or in poor condition is shown in orange as *Base only* or *Poor*. When a source does not answer, the card says so and tells the age of the data it shows.
+The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history, or **Map** to open it on the map of the source (for Riihimäki, the city map at the trail, with the ski trails turned on). An open trail without tracks or in poor condition is shown in orange as *Base only* or *Poor*. When a source does not answer, the card says so and tells the age of the data it shows.
 
 When the UV index is at least 3, or will be later today, the header shows it in yellow (3–5), orange (6–7) or red (8+), and a short note under the header tells how to protect yourself.
 

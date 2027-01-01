@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from itertools import pairwise
 from math import hypot
 import re
+from urllib.parse import quote, urlencode
 from xml.etree import ElementTree as ET
 
 from . import register
@@ -43,6 +44,11 @@ OPEN_SHARE = 0.6
 #: ... or at least this many kilometres of it, for long partly open trails.
 OPEN_KM = 2.0
 
+#: Zoom levels of the city map in metres per pixel, and the part of the
+#: screen in pixels that a trail should fit in when its map is opened.
+MAP_ZOOMS = (1, 2, 4, 8, 16)
+MAP_FIT_PX = (700, 500)
+
 LAJI_LABELS = {
     "t_Latu": "latu",
     "t_Valaistu_latu": "valaistu latu",
@@ -61,6 +67,9 @@ class TeklaSite:
     wfs_url: str
     typename: str
     map_url: str | None = None
+    map_base: str | None = None
+    #: Layers to turn on. The map ignores the ones it does not have right now.
+    map_layers: tuple[str, ...] = ()
 
 
 SITES: dict[str, TeklaSite] = {
@@ -71,7 +80,10 @@ SITES: dict[str, TeklaSite] = {
             name="Riihimäki",
             wfs_url="https://kartta.riihimaki.fi/TeklaOGCWeb/WFS.ashx",
             typename="GIS:Ladut",
-            map_url="https://kartta.riihimaki.fi/",
+            map_url="https://kartta.riihimaki.fi/IMS/",
+            map_base="Opaskartta",
+            # The city links to the first one, but shows it only at times.
+            map_layers=("Latujen kunnossapitotieto", "Kuntopolut/Hiihtoladut"),
         ),
     )
 }
@@ -91,13 +103,34 @@ def trail_name(nimi: str, laji: str) -> str:
     return f"{nimi.split('/')[0].strip()}, {_label(laji)}"
 
 
-def _length_m(coordinates: str) -> float:
-    """Length of a GML 2 coordinate string in metres (projected CRS)."""
+def _points(coordinates: str) -> list[tuple[float, float]]:
+    """East and north of each point in a GML 2 coordinate string."""
     points = []
     for pair in coordinates.split():
         x, y, *_ = pair.split(",")
         points.append((float(x), float(y)))
+    return points
+
+
+def _length_m(points: list[tuple[float, float]]) -> float:
+    """Length of a line in metres (projected CRS)."""
     return sum(hypot(bx - ax, by - ay) for (ax, ay), (bx, by) in pairwise(points))
+
+
+def map_link(site: TeklaSite, points: list[tuple[float, float]]) -> str | None:
+    """Link that opens the city map at the trail with the trail layers on."""
+    if not site.map_url or not site.map_base:
+        return site.map_url
+    query = [("layers", site.map_base), *(("lon", layer) for layer in site.map_layers)]
+    if points:
+        east, north = zip(*points, strict=True)
+        need = max(
+            (max(east) - min(east)) / MAP_FIT_PX[0], (max(north) - min(north)) / MAP_FIT_PX[1]
+        )
+        zoom = next((z for z in MAP_ZOOMS if z >= need), MAP_ZOOMS[-1])
+        centre = f"{(min(north) + max(north)) / 2:.0f},{(min(east) + max(east)) / 2:.0f}"
+        query += [("cp", centre), ("z", str(zoom))]
+    return f"{site.map_url}?{urlencode(query, quote_via=quote, safe=',')}"
 
 
 def _field(feature: ET.Element, name: str) -> str | None:
@@ -115,6 +148,7 @@ class _Group:
     segments: int = 0
     segments_open: int = 0
     segments_known: int = 0
+    points: list[tuple[float, float]] = field(default_factory=list)
 
 
 def is_open(open_km: float, total_km: float) -> bool:
@@ -149,10 +183,12 @@ def parse_trails(xml: str, site: TeklaSite) -> tuple[list[Trail], str | None]:
         if not nimi:  # short unnamed connectors, not trails of their own
             continue
         coords = feature.find(f".//{GML}coordinates")
-        length = _length_m(coords.text) if coords is not None and coords.text else 0.0
+        points = _points(coords.text) if coords is not None and coords.text else []
+        length = _length_m(points)
         group = groups[(nimi, laji)]
         group.nimi, group.laji = nimi, laji
         group.total_m += length
+        group.points += points
         group.segments += 1
         state = (_field(feature, "Kentantila") or "").lower()
         states.add(state)
@@ -182,7 +218,7 @@ def parse_trails(xml: str, site: TeklaSite) -> tuple[list[Trail], str | None]:
                 length_km=round(total_km, 2),
                 open_km=round(open_km, 2) if group.segments_known else None,
                 lit="valaistu" in group.laji.lower(),
-                url=site.map_url,
+                url=map_link(site, group.points),
                 extra={
                     "segments": group.segments,
                     "segments_open": group.segments_open,
