@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -30,7 +31,9 @@ from .providers import (
     TrailProvider,
     TrailStatus,
 )
+from .providers.base import GROOMED_WINDOW
 from .snow import SnowDepth, SnowDepthCoordinator
+from .store import AreaStore
 from .uv import UvCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,7 +53,17 @@ def review(trail: Trail, snow: SnowDepth | None, now: datetime) -> Trail:
     Some sources leave a trail "in use" for weeks, or never say when it was last
     checked. After a lasting thaw such a claim proves nothing. It does not prove
     the trail closed either: artificial snow can outlast the natural snow.
+
+    The data can also be old because the source is down: then a trail groomed
+    more than a day ago goes back to what the source itself called it.
     """
+    if (
+        trail.status is TrailStatus.GROOMED
+        and trail.reported is not None
+        and trail.last_groomed is not None
+        and now - trail.last_groomed > GROOMED_WINDOW
+    ):
+        trail = replace(trail, status=trail.reported)
     if not trail.is_open or snow is None or not snow.thawed(now):
         return trail
     if trail.confirmed_at is not None and now - trail.confirmed_at <= CONFIRMED_WINDOW:
@@ -63,6 +76,11 @@ def review(trail: Trail, snow: SnowDepth | None, now: datetime) -> Trail:
     )
 
 
+def _read_saved(saved: dict[str, Any]) -> tuple[datetime, dict[str, Trail]]:
+    trails = [Trail.from_saved(trail) for trail in saved["trails"]]
+    return saved["fetched"], {trail.id: trail for trail in trails}
+
+
 class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
     """Fetch all trails of the configured area in one go."""
 
@@ -73,6 +91,7 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
         hass: HomeAssistant,
         entry: HiihtoladutConfigEntry,
         provider: TrailProvider,
+        store: AreaStore,
     ) -> None:
         """Set up the coordinator."""
         minutes = entry.options.get(CONF_SCAN_INTERVAL)
@@ -94,6 +113,18 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
         self.snow: SnowDepthCoordinator | None = None
         self.weather: FmiWeatherCoordinator | None = None
         self.uv: UvCoordinator | None = None
+        self._store = store
+        #: When the source last answered, also before a restart.
+        self.fetched: datetime | None = None
+        #: Whether the latest attempt worked.
+        self.source_ok = True
+        if saved := store.get("trails", _read_saved):
+            self.fetched, self.data = saved
+
+    @property
+    def has_data(self) -> bool:
+        """Whether there is something to show before the first fetch."""
+        return self.fetched is not None
 
     def trail(self, trail_id: str) -> Trail | None:
         """Return a trail with its status checked against the weather."""
@@ -103,6 +134,21 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
         return review(trail, self.snow.data if self.snow else None, dt_util.utcnow())
 
     async def _async_update_data(self) -> dict[str, Trail]:
+        try:
+            data = await self._async_fetch()
+        except UpdateFailed:
+            self.source_ok = False
+            # The old data stays. Its age can still change a status.
+            self.async_update_listeners()
+            raise
+        self.source_ok = True
+        self.fetched = dt_util.utcnow()
+        await self._store.async_set(
+            "trails", {"fetched": self.fetched, "trails": list(data.values())}
+        )
+        return data
+
+    async def _async_fetch(self) -> dict[str, Trail]:
         entry, source = self.config_entry, self.provider.name
         health = async_get_health(self.hass, entry)
         try:

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 from freezegun import freeze_time
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.weather import (
     DOMAIN as WEATHER_DOMAIN,
     SERVICE_GET_FORECASTS,
@@ -97,7 +98,8 @@ async def test_fetch_errors(
         await async_fetch_weather(async_get_clientsession(hass), "kuopio")
 
 
-async def test_weather_entity(hass: HomeAssistant) -> None:
+async def test_weather_entity(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to(NOW)
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id="fake_riihimaki",
@@ -152,3 +154,15 @@ async def test_weather_unavailable(hass: HomeAssistant) -> None:
         await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get("weather.riihimaki").state == "unavailable"
     assert hass.states.get("sensor.peltosaari_5_km_status").state == "groomed"
+
+
+def test_old_weather_is_read_from_the_forecast() -> None:
+    """When fetches fail, the forecast for the hour replaces the old observation."""
+    weather = build_weather(OBS, FC, NOW)
+    assert weather.at(NOW).temperature == weather.temperature
+    last = weather.forecast[-1]
+    later = weather.at(last.time)
+    assert later.forecast[-1] == last
+    far = weather.at(last.time + timedelta(days=3))
+    assert far.forecast == []
+    assert (far.temperature, far.observed) == (weather.temperature, weather.observed)

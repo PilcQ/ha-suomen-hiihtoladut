@@ -26,6 +26,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 from homeassistant.util.location import distance
 
+from .store import AreaStore
+
 _LOGGER = logging.getLogger(__name__)
 
 OPEN_METEO_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -244,6 +246,7 @@ class UvCoordinator(DataUpdateCoordinator[UvData | None]):
         entry: ConfigEntry,
         session: ClientSession,
         position: Callable[[], tuple[float, float] | None],
+        store: AreaStore,
     ) -> None:
         """Set up the coordinator; the position comes from the area's weather forecast."""
         super().__init__(
@@ -255,7 +258,22 @@ class UvCoordinator(DataUpdateCoordinator[UvData | None]):
         )
         self._session = session
         self._position = position
-        self._forecast: UvForecast | None = None
+        self._store = store
+        self._forecast = store.get(
+            "uv", lambda saved: UvForecast(saved["fetched"], [(t, v) for t, v in saved["hours"]])
+        )
+        self.data = self._from_forecast(dt_util.utcnow())
+
+    def _from_forecast(self, now: datetime) -> UvData | None:
+        """UV index of the moment from the latest forecast, if it still covers it."""
+        if (
+            (forecast := self._forecast) is None
+            or now - forecast.fetched >= FORECAST_MAX_AGE
+            or (value := forecast.value_at(now)) is None
+        ):
+            return None
+        peak_time, peak = forecast.peak(now) or (None, None)
+        return UvData(value, SOURCE_FORECAST, peak, peak_time)
 
     async def _async_update_data(self) -> UvData | None:
         if (position := self._position()) is None:
@@ -265,15 +283,11 @@ class UvCoordinator(DataUpdateCoordinator[UvData | None]):
         if self._forecast is None or now - self._forecast.fetched >= FORECAST_REFRESH:
             try:
                 self._forecast = await async_fetch_forecast(self._session, position)
+                await self._store.async_set("uv", self._forecast)
             except UvError as err:
                 _LOGGER.debug("No UV forecast: %s", err)
-        if (
-            (forecast := self._forecast) is not None
-            and now - forecast.fetched < FORECAST_MAX_AGE
-            and (value := forecast.value_at(now)) is not None
-        ):
-            peak_time, peak = forecast.peak(now) or (None, None)
-            return UvData(value, SOURCE_FORECAST, peak, peak_time)
+        if (data := self._from_forecast(now)) is not None:
+            return data
 
         try:
             readings = await async_fetch_uv(self._session)

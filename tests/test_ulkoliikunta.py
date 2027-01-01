@@ -158,3 +158,13 @@ def test_no_snow_is_closed() -> None:
     trail = parse_unit({"id": 1, "observations": [observation]}, dt_util.utcnow())
     assert trail.status is TrailStatus.CLOSED
     assert trail.condition == "Lumenpuute"
+
+
+@pytest.mark.parametrize(("value", "limitation"), [("groomed", "prepared"), ("good", None)])
+def test_base_without_tracks_is_told(value: str, limitation: str | None) -> None:
+    """The trail is open, but the card must not promise tracks."""
+    now = dt_util.utcnow()
+    observation = {"property": "ski_trail_condition", "value": value, "time": now.isoformat()}
+    trail = parse_unit({"id": 1, "observations": [observation]}, now)
+    assert trail.status is TrailStatus.OPEN
+    assert trail.extra["limitation"] == limitation

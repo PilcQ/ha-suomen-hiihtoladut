@@ -247,3 +247,5 @@ def test_status_values(status, is_open, expected, condition) -> None:
     trail = parse_venue(feature, statuses, KUOPIO, dt_util.utcnow())
     assert trail.status is expected
     assert trail.condition == condition
+    limited = {"Prepared": "prepared", "BadCondition": "poor"}
+    assert trail.extra["limitation"] == limited.get(status)

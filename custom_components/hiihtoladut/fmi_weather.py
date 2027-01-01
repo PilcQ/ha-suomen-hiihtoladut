@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import logging
 import math
+from typing import Any, Self
 from xml.etree import ElementTree as ET
 
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
@@ -15,6 +16,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
+
+from .store import AreaStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,6 +28,8 @@ NS = {"BsWfs": "http://xml.fmi.fi/schema/wfs/2.0", "gml": "http://www.opengis.ne
 TIMEOUT = ClientTimeout(total=30)
 SCAN_INTERVAL = timedelta(minutes=30)
 FORECAST_HOURS = 24
+#: After this the forecast for the hour tells more than the last observation.
+OBSERVATION_MAX_AGE = timedelta(hours=2)
 
 # FMI WeatherSymbol3 -> Home Assistant weather condition.
 SYMBOL_CONDITION: dict[int, str] = {
@@ -82,6 +87,29 @@ class FmiWeather:
     condition: str | None = None
     position: tuple[float, float] | None = None
     forecast: list[ForecastHour] = field(default_factory=list)
+
+    @classmethod
+    def from_saved(cls, data: dict[str, Any]) -> Self:
+        """Rebuild weather that was saved on disk."""
+        position = data["position"]
+        return cls(
+            **data
+            | {
+                "position": tuple(position) if position else None,
+                "forecast": [ForecastHour(**hour) for hour in data["forecast"]],
+            }
+        )
+
+    def at(self, now: datetime) -> Self:
+        """The same data read at a later moment, for when a newer fetch has failed."""
+        hours = [h for h in self.forecast if h.time >= now - timedelta(hours=1)]
+        if not hours:
+            return replace(self, forecast=[])
+        current = replace(self, forecast=hours, condition=hours[0].condition)
+        old = self.observed is None or now - self.observed > OBSERVATION_MAX_AGE
+        if old and hours[0].temperature is not None:
+            current.temperature, current.observed = hours[0].temperature, hours[0].time
+        return current
 
 
 def symbol_to_condition(symbol: float | None) -> str | None:
@@ -210,6 +238,7 @@ class FmiWeatherCoordinator(DataUpdateCoordinator[FmiWeather | None]):
         entry: ConfigEntry,
         session: ClientSession,
         places: list[str],
+        store: AreaStore,
     ) -> None:
         """Set up the coordinator."""
         super().__init__(
@@ -226,6 +255,10 @@ class FmiWeatherCoordinator(DataUpdateCoordinator[FmiWeather | None]):
         self.place: str | None = None
         # Kept over failed updates, for the nearest UV station.
         self.position: tuple[float, float] | None = None
+        self._store = store
+        self.data = store.get("weather", FmiWeather.from_saved)
+        if self.data is not None:
+            self.position = self.data.position
 
     async def _async_update_data(self) -> FmiWeather | None:
         candidates = [self.place] if self.place else self.places
@@ -233,7 +266,8 @@ class FmiWeatherCoordinator(DataUpdateCoordinator[FmiWeather | None]):
             for place in candidates:
                 if (data := await async_fetch_weather(self._session, place)) is not None:
                     self.place = place
-                    self.position = data.position or self.position
+                    self.position = data.position = data.position or self.position
+                    await self._store.async_set("weather", data)
                     return data
         except FmiWeatherError as err:
             raise UpdateFailed(str(err)) from err

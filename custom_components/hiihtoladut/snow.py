@@ -15,6 +15,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .store import AreaStore
+
 _LOGGER = logging.getLogger(__name__)
 
 FMI_WFS_URL = "https://opendata.fmi.fi/wfs"
@@ -22,10 +24,10 @@ STORED_QUERY = "fmi::observations::weather::simple"
 PARAMETER = "snow_aws"
 TEMPERATURE = "t2m"
 NS = {"BsWfs": "http://xml.fmi.fi/schema/wfs/2.0", "gml": "http://www.opengis.net/gml/3.2"}
-#: Short, because the trails wait for the snow depth at startup.
+#: Short, because the trails wait for the snow depth when an area is added.
 TIMEOUT = ClientTimeout(total=10)
 SCAN_INTERVAL = timedelta(hours=1)
-#: A snow depth older than this is not shown.
+#: A station whose latest snow depth is older than this is not used.
 LOOKBACK = timedelta(hours=12)
 #: Temperatures are read over this time to tell a lasting thaw from a mild day.
 THAW_PERIOD = timedelta(hours=72)
@@ -137,6 +139,7 @@ class SnowDepthCoordinator(DataUpdateCoordinator[SnowDepth | None]):
         entry: ConfigEntry,
         session: ClientSession,
         places: list[str],
+        store: AreaStore,
     ) -> None:
         """Set up the coordinator."""
         super().__init__(
@@ -151,6 +154,8 @@ class SnowDepthCoordinator(DataUpdateCoordinator[SnowDepth | None]):
         # remember the first one that FMI recognises.
         self.places = places
         self.place: str | None = None
+        self._store = store
+        self.data = store.get("snow", lambda saved: SnowDepth(**saved))
 
     async def _async_update_data(self) -> SnowDepth | None:
         candidates = [self.place] if self.place else self.places
@@ -158,6 +163,7 @@ class SnowDepthCoordinator(DataUpdateCoordinator[SnowDepth | None]):
             for place in candidates:
                 if (data := await async_fetch_snow_depth(self._session, place)) is not None:
                     self.place = place
+                    await self._store.async_set("snow", data)
                     return data
         except SnowDepthError as err:
             raise UpdateFailed(str(err)) from err

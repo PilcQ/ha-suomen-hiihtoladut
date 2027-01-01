@@ -141,7 +141,7 @@ async def test_config_flow_survives_unexpected_data(hass: HomeAssistant, method:
             assert result["reason"] == "cannot_connect"
             return
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_AREA: "riihimaki"}
+            result["flow_id"], {CONF_AREA: "fake|riihimaki"}
         )
     assert result["errors"] == {"base": "cannot_connect"}
 

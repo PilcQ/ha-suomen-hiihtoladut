@@ -14,6 +14,12 @@ def test_card_file_ships() -> None:
     assert 'customElements.define("hiihtoladut-card"' in js
 
 
+def test_card_finds_trails_in_any_language() -> None:
+    """Entity ids are translated (_status, _tila), so the card must not look at them."""
+    js = CARD_PATH.read_text(encoding="utf-8")
+    assert 'endsWith("_status")' not in js
+
+
 async def test_card_registered(hass: HomeAssistant) -> None:
     http = MagicMock()
     http.async_register_static_paths = AsyncMock()
