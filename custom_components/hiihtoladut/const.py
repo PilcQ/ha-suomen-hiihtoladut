@@ -10,6 +10,8 @@ DOMAIN: Final = "hiihtoladut"
 CONF_PROVIDER: Final = "provider"
 CONF_AREA: Final = "area"
 CONF_AREA_NAME: Final = "area_name"
+#: Address of the area's own service, remembered over restarts.
+CONF_ADDRESS: Final = "address"
 CONF_TRAILS: Final = "trails"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 

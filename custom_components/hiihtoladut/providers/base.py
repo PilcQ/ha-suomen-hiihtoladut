@@ -154,6 +154,8 @@ class TrailProvider(ABC):
         self._session = session
         #: Set by a fetch that worked but whose contents were not fully understood.
         self.data_problem: str | None = None
+        #: Address of each area's own service, for sources that have to look it up.
+        self.addresses: dict[str, str] = {}
         #: Latest response of each address, for diagnostics.
         self.responses: dict[str, dict[str, Any]] = {}
 

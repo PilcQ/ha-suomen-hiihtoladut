@@ -154,16 +154,12 @@ class FluentProvider(TrailProvider):
         """Initialise with an empty domain cache."""
         super().__init__(session)
         self._domains: dict[str, Area] = {}
-        self._api: dict[str, str] = {}
-        #: Areas whose address is looked up again, because the last update failed.
-        self._recheck: set[str] = set()
 
     async def async_get_areas(self) -> list[Area]:
         """Every domain listed by the Finland Outdoors portal."""
         data = expect(await self._get_json(DOMAIN_LIST_URL), dict, "domain list")
         features = expect(data.get("features"), list, "domain list features")
         self._domains.clear()
-        self._api.clear()
         for feature in features:
             props = feature.get("properties") or {}
             key, api = props.get("key"), props.get("outdoors")
@@ -173,32 +169,31 @@ class FluentProvider(TrailProvider):
             if name.isupper():  # e.g. "HKILIV"
                 name = key.title()
             self._domains[key] = Area(id=key, name=name)
-            self._api[key] = api.rstrip("/")
+            self.addresses[key] = api.rstrip("/")
         return sorted(self._domains.values(), key=lambda a: a.name)
 
-    async def _api_url(self, area_id: str) -> str:
-        known = self._api.get(area_id)
-        if known is None or area_id in self._recheck:
-            try:
-                await self.async_get_areas()
-            except ProviderError:
-                if known is None:
-                    raise
-                # The portal is down, but the area's own service may work.
-                return known
-            self._recheck.discard(area_id)
-        if area_id not in self._api:
-            raise ProviderError(f"Fluent Outdoors domain {area_id} not found")
-        return self._api[area_id]
-
     async def async_get_trails(self, area_id: str) -> list[Trail]:
-        """Ski tracks of one domain."""
-        try:
-            return await self._fetch_trails(await self._api_url(area_id))
-        except ProviderError:
-            # The service may have moved: look its address up again next time.
-            self._recheck.add(area_id)
-            raise
+        """Ski tracks of one domain.
+
+        The portal is asked only when the address is not known or does not work,
+        so the trails do not depend on it.
+        """
+        if (known := self.addresses.get(area_id)) is not None:
+            try:
+                return await self._fetch_trails(known)
+            except ProviderError:
+                # The service may have moved.
+                try:
+                    await self.async_get_areas()
+                except ProviderError:
+                    _LOGGER.debug("The portal does not answer either")
+                if self.addresses[area_id] == known:
+                    raise
+        else:
+            await self.async_get_areas()
+            if area_id not in self.addresses:
+                raise ProviderError(f"Fluent Outdoors domain {area_id} not found")
+        return await self._fetch_trails(self.addresses[area_id])
 
     async def _fetch_trails(self, api: str) -> list[Trail]:
         self.data_problem = None

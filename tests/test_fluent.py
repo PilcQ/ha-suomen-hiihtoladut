@@ -189,17 +189,14 @@ async def test_known_status_values_not_reported(
 async def test_moved_service_found_again(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """The domain list is read again after a failure: the address may have changed."""
+    """The domain list is read again at once when the known address fails."""
     _mock_kuopio(aioclient_mock)
     provider = FluentProvider(async_get_clientsession(hass))
     await provider.async_get_trails("kuopio")
 
     aioclient_mock.clear_requests()
-    aioclient_mock.get(f"{KUOPIO}/public/venue-type/list", status=404)
-    with pytest.raises(ProviderError):
-        await provider.async_get_trails("kuopio")
-
-    aioclient_mock.clear_requests()
+    for path in ("venue-type/list", "venue-status/list", "venue/list"):
+        aioclient_mock.get(f"{KUOPIO}/public/{path}", status=404)
     new = "https://new.example.com/api"
     domains = json.loads(json.dumps(_load("fluent_domains.json")).replace(KUOPIO, new))
     aioclient_mock.get(DOMAIN_LIST_URL, json=domains)
@@ -210,6 +207,7 @@ async def test_moved_service_found_again(
     ):
         aioclient_mock.get(f"{new}/public/{path}", json=_load(f"fluent_{name}.json"))
     assert len(await provider.async_get_trails("kuopio")) == 4
+    assert provider.addresses["kuopio"] == new
 
 
 async def test_responses_recorded_without_values(
