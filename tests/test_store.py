@@ -27,7 +27,7 @@ STATUS = "sensor.peltosaari_5_km_status"
 IN_USE = "binary_sensor.peltosaari_5_km_in_use"
 FETCHED = "sensor.riihimaki_data_fetched"
 FETCHES = {
-    "snow.async_fetch_snow_depth": SnowDepth(12.0, NOW),
+    "snow.async_fetch_place": (SnowDepth(12.0, NOW), None),
     "fmi_weather.async_fetch_weather": FmiWeather(
         -4.0, 2.0, 90.0, NOW, "snowy", (60.7, 24.8), [ForecastHour(NOW, -5.0, "snowy")]
     ),
