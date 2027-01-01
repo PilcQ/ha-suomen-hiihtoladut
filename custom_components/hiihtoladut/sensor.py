@@ -222,6 +222,7 @@ class TrailSensor(TrailEntity, SensorEntity):
             "condition": trail.condition,
             "notes": trail.notes,
             "open_km": trail.open_km,
+            "map_url": trail.url,
             **{k: v for k, v in trail.extra.items() if v is not None},
             **self._area_entities(),
         }
