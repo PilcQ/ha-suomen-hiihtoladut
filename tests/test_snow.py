@@ -10,13 +10,18 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMocker,
+    AiohttpClientMockResponse,
+)
 
 from custom_components.hiihtoladut.const import CONF_AREA, CONF_PROVIDER, CONF_TRAILS, DOMAIN
 from custom_components.hiihtoladut.snow import (
     FMI_WFS_URL,
+    SnowDepthCoordinator,
     SnowDepthError,
-    async_fetch_snow_depth,
+    async_fetch_place,
+    nearest_snow_station,
     parse_snow_depth,
 )
 from custom_components.hiihtoladut.store import AreaStore
@@ -49,7 +54,7 @@ def test_parse_no_snow_and_empty() -> None:
 
 async def test_fetch(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     aioclient_mock.get(FMI_WFS_URL, text=SNOW_XML)
-    snow = await async_fetch_snow_depth(async_get_clientsession(hass), "kuopio")
+    snow, _ = await async_fetch_place(async_get_clientsession(hass), "kuopio")
     assert snow.depth_cm == 6.0
     assert aioclient_mock.mock_calls[0][1].query["place"] == "kuopio"
 
@@ -59,7 +64,7 @@ async def test_fetch_ignores_old_depth(
 ) -> None:
     freezer.move_to("2026-12-16T08:00:00+00:00")
     aioclient_mock.get(FMI_WFS_URL, text=SNOW_XML)
-    assert await async_fetch_snow_depth(async_get_clientsession(hass), "kuopio") is None
+    assert (await async_fetch_place(async_get_clientsession(hass), "kuopio"))[0] is None
 
 
 async def test_fetch_unknown_place(
@@ -70,7 +75,7 @@ async def test_fetch_unknown_place(
         status=400,
         text=(FIXTURES / "fmi_no_location.xml").read_text(encoding="utf-8"),
     )
-    assert await async_fetch_snow_depth(async_get_clientsession(hass), "nowhere") is None
+    assert await async_fetch_place(async_get_clientsession(hass), "nowhere") == (None, None)
 
 
 @pytest.mark.parametrize(("status", "text"), [(500, "oops"), (200, "<not xml")])
@@ -79,7 +84,7 @@ async def test_fetch_errors(
 ) -> None:
     aioclient_mock.get(FMI_WFS_URL, status=status, text=text)
     with pytest.raises(SnowDepthError):
-        await async_fetch_snow_depth(async_get_clientsession(hass), "kuopio")
+        await async_fetch_place(async_get_clientsession(hass), "kuopio")
 
 
 async def test_snow_sensor(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
@@ -156,3 +161,76 @@ async def test_place_fallback(hass: HomeAssistant, aioclient_mock: AiohttpClient
     await coordinator.async_refresh()
     assert coordinator.data.depth_cm == 6.0
     assert coordinator.place == "sotkamo"
+
+
+def observations(*stations: tuple[float, float, str]) -> str:
+    """A response with one snow depth per station, at the fixture's time."""
+    members = "".join(
+        f"<wfs:member><BsWfs:BsWfsElement><BsWfs:Location><gml:Point><gml:pos>{lat} {lon} "
+        "</gml:pos></gml:Point></BsWfs:Location><BsWfs:Time>2026-12-15T07:00:00Z</BsWfs:Time>"
+        "<BsWfs:ParameterName>snow_aws</BsWfs:ParameterName>"
+        f"<BsWfs:ParameterValue>{value}</BsWfs:ParameterValue></BsWfs:BsWfsElement></wfs:member>"
+        for lat, lon, value in stations
+    )
+    return (
+        '<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" '
+        'xmlns:BsWfs="http://xml.fmi.fi/schema/wfs/2.0" '
+        f'xmlns:gml="http://www.opengis.net/gml/3.2">{members}</wfs:FeatureCollection>'
+    )
+
+
+KAJAANI = (64.2829, 27.67114)
+VUOKATTI = (64.11197, 28.33639)
+
+
+def test_nearest_snow_station() -> None:
+    xml = observations(
+        (*KAJAANI, "NaN"), (63.3, 28.6, "13.0"), (*VUOKATTI, "12.0"), (63.9, 25.7, "17.0")
+    )
+    assert nearest_snow_station(xml, KAJAANI) == VUOKATTI
+    # Too far away to say anything about the place.
+    assert nearest_snow_station(observations((63.3, 28.6, "13.0")), KAJAANI) is None
+    assert nearest_snow_station(observations((*KAJAANI, "NaN")), KAJAANI) is None
+
+
+async def test_nearby_station_stands_in(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The place's station has no snow depth, so the nearest one that has is used."""
+    responses = {
+        "place": observations((*KAJAANI, "NaN")),
+        "search": observations((*KAJAANI, "NaN"), (*VUOKATTI, "12.0")),
+        "station": observations((*VUOKATTI, "12.0")),
+    }
+    asked = []
+
+    async def answer(method, url, data):
+        if "place" in url.query:
+            kind = "place"
+        elif url.query["parameters"] == "snow_aws":
+            kind = "search"
+        else:
+            kind = "station"
+        asked.append(kind)
+        return AiohttpClientMockResponse(method, url, text=responses[kind])
+
+    aioclient_mock.get(FMI_WFS_URL, side_effect=answer)
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    coordinator = SnowDepthCoordinator(
+        hass, entry, async_get_clientsession(hass), ["Kajaani"], AreaStore(hass, entry)
+    )
+    await coordinator.async_refresh()
+    assert coordinator.data.depth_cm == 12.0
+    assert (coordinator.data.latitude, coordinator.data.longitude) == VUOKATTI
+    assert asked == ["place", "search", "station"]
+
+    # The next time the station is not searched for again.
+    asked.clear()
+    await coordinator.async_refresh()
+    assert asked == ["place", "station"]
+
+    # The place's own station is used again as soon as it measures snow.
+    responses["place"] = observations((*KAJAANI, "7.0"))
+    await coordinator.async_refresh()
+    assert coordinator.data.depth_cm == 7.0

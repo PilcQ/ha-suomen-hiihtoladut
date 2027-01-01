@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import logging
@@ -33,6 +34,10 @@ LOOKBACK = timedelta(hours=12)
 THAW_PERIOD = timedelta(hours=72)
 #: Hourly temperatures needed for that, so that gaps do not invent a thaw.
 THAW_MIN_VALUES = 60
+#: Not every station measures snow. Another one this close can stand in.
+NEARBY_KM = 60.0
+
+type Position = tuple[float, float]
 
 
 class SnowDepthError(Exception):
@@ -96,23 +101,60 @@ def parse_snow_depth(xml: str) -> SnowDepth | None:
     return latest
 
 
-async def async_fetch_snow_depth(session: ClientSession, place: str) -> SnowDepth | None:
-    """Fetch the latest snow depth for a municipality name."""
+def station_position(element: ET.Element) -> Position | None:
+    """Latitude and longitude of one observation."""
+    pos = element.findtext(".//gml:pos", namespaces=NS)
+    parts = pos.split() if pos else []
+    return (float(parts[0]), float(parts[1])) if len(parts) == 2 else None
+
+
+def first_position(xml: str) -> Position | None:
+    """Where the station of a single-station response is."""
+    for element in ET.fromstring(xml).iter(f"{{{NS['BsWfs']}}}BsWfsElement"):
+        if position := station_position(element):
+            return position
+    return None
+
+
+def _distance_km(a: Position, b: Position) -> float:
+    east = (b[1] - a[1]) * math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot(b[0] - a[0], east) * 111.2
+
+
+def nearest_snow_station(xml: str, place: Position) -> Position | None:
+    """The closest station in the response that reports a snow depth."""
+    stations = set()
+    for element in ET.fromstring(xml).iter(f"{{{NS['BsWfs']}}}BsWfsElement"):
+        value = element.findtext("BsWfs:ParameterValue", namespaces=NS)
+        if value is None or value == "NaN":
+            continue
+        if position := station_position(element):
+            stations.add(position)
+    nearest = min(stations, key=lambda s: _distance_km(place, s), default=None)
+    if nearest is None or _distance_km(place, nearest) > NEARBY_KM:
+        return None
+    return nearest
+
+
+async def _async_get(
+    session: ClientSession, where: dict[str, str], parameters: str, period: timedelta
+) -> str | None:
+    """Observations from FMI; None when it does not know the place."""
     params = {
         "service": "WFS",
         "version": "2.0.0",
         "request": "getFeature",
         "storedquery_id": STORED_QUERY,
-        "place": place,
-        "parameters": f"{PARAMETER},{TEMPERATURE}",
+        **where,
+        "parameters": parameters,
         "timestep": "60",
-        "starttime": (dt_util.utcnow() - THAW_PERIOD).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "starttime": (dt_util.utcnow() - period).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     try:
         async with session.get(FMI_WFS_URL, params=params, timeout=TIMEOUT) as resp:
             text = await asyncio.to_thread((await resp.read()).decode, resp.charset or "utf-8")
             if resp.status == 400 and "No locations found" in text:
-                _LOGGER.debug("FMI has no location for %s", place)
+                _LOGGER.debug("FMI has no location for %s", where)
                 return None
             resp.raise_for_status()
     except (ClientError, TimeoutError) as err:
@@ -120,14 +162,54 @@ async def async_fetch_snow_depth(session: ClientSession, place: str) -> SnowDept
             f"HTTP {err.status}" if isinstance(err, ClientResponseError) else type(err).__name__
         )
         raise SnowDepthError(f"FMI request failed: {reason}") from None
+    return text
+
+
+async def _async_parse[T](parser: Callable[..., T], *args: object) -> T:
     try:
-        snow = await asyncio.to_thread(parse_snow_depth, text)
+        return await asyncio.to_thread(parser, *args)
     except ET.ParseError as err:
         raise SnowDepthError(f"FMI returned invalid XML: {err}") from err
+
+
+def _recent(snow: SnowDepth | None) -> SnowDepth | None:
+    # The longer temperature period must not bring back an old snow depth.
     if snow is not None and dt_util.utcnow() - snow.observed > LOOKBACK:
-        # The longer temperature period must not bring back an old snow depth.
         return None
     return snow
+
+
+async def async_fetch_place(
+    session: ClientSession, place: str
+) -> tuple[SnowDepth | None, Position | None]:
+    """Snow depth for a municipality name, and where its station is."""
+    text = await _async_get(session, {"place": place}, f"{PARAMETER},{TEMPERATURE}", THAW_PERIOD)
+    if text is None:
+        return None, None
+    snow = _recent(await _async_parse(parse_snow_depth, text))
+    return snow, await _async_parse(first_position, text)
+
+
+def _box(position: Position, lat: float, lon: float) -> dict[str, str]:
+    south, west = position[0] - lat, position[1] - lon
+    return {"bbox": f"{west:.3f},{south:.3f},{position[1] + lon:.3f},{position[0] + lat:.3f}"}
+
+
+async def async_find_snow_station(session: ClientSession, place: Position) -> Position | None:
+    """Find the nearest station that has measured snow lately."""
+    # A box a little wider than NEARBY_KM in every direction.
+    lat = NEARBY_KM / 100
+    lon = lat / math.cos(math.radians(place[0]))
+    text = await _async_get(session, _box(place, lat, lon), PARAMETER, LOOKBACK)
+    return None if text is None else await _async_parse(nearest_snow_station, text, place)
+
+
+async def async_fetch_station(session: ClientSession, station: Position) -> SnowDepth | None:
+    """Snow depth of the station at a position."""
+    text = await _async_get(
+        session, _box(station, 0.005, 0.005), f"{PARAMETER},{TEMPERATURE}", THAW_PERIOD
+    )
+    return None if text is None else _recent(await _async_parse(parse_snow_depth, text))
 
 
 class SnowDepthCoordinator(DataUpdateCoordinator[SnowDepth | None]):
@@ -154,17 +236,33 @@ class SnowDepthCoordinator(DataUpdateCoordinator[SnowDepth | None]):
         # remember the first one that FMI recognises.
         self.places = places
         self.place: str | None = None
+        #: A nearby station used when the place's own one has no snow depth.
+        self.station: Position | None = None
         self._store = store
         self.data = store.get("snow", lambda saved: SnowDepth(**saved))
 
     async def _async_update_data(self) -> SnowDepth | None:
-        candidates = [self.place] if self.place else self.places
         try:
-            for place in candidates:
-                if (data := await async_fetch_snow_depth(self._session, place)) is not None:
-                    self.place = place
-                    await self._store.async_set("snow", data)
-                    return data
+            data = await self._async_fetch()
         except SnowDepthError as err:
             raise UpdateFailed(str(err)) from err
-        return None
+        if data is not None:
+            await self._store.async_set("snow", data)
+        return data
+
+    async def _async_fetch(self) -> SnowDepth | None:
+        position = None
+        for place in [self.place] if self.place else self.places:
+            data, position = await async_fetch_place(self._session, place)
+            if data is not None or position is not None:
+                self.place = place
+                if data is not None:
+                    return data
+                break
+        if self.station and (data := await async_fetch_station(self._session, self.station)):
+            return data
+        self.station = None
+        if position is None:
+            return None
+        self.station = await async_find_snow_station(self._session, position)
+        return await async_fetch_station(self._session, self.station) if self.station else None
