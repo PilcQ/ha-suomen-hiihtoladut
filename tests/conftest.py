@@ -60,6 +60,7 @@ def make_trails() -> list[Trail]:
             length_km=5.0,
             lit=True,
             notes="Latu ajettu aamulla",
+            url="https://example.com/t1",
         ),
         Trail(id="t2", name="Hirvijärvi 10 km", status=TrailStatus.CLOSED),
     ]

@@ -12,7 +12,7 @@
  *   uv_min: 3                               # optional, lowest UV index to warn about
  *   sort: false                             # optional, keep the order of the entities
  */
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "1.2.0";
 
 const TEXT = {
   fi: {
@@ -23,7 +23,7 @@ const TEXT = {
     classic: "Perinteinen", freestyle: "Vapaa", both: "Perinteinen + vapaa",
     lit: "Valaistu", snow: "Lunta", title: "Hiihtoladut",
     pick: "Ei vielä latuja. Valitse kortin asetuksista seuraamiesi latujen Tila-sensorit.",
-    prepared: "Pohjustettu", poor: "Huono kunto", none: "Ei tietoa", f_sort: "Avoimet ladut ensin",
+    prepared: "Pohjustettu", no_tracks: "Ei latu-uraa", map: "Kartta", poor: "Huono kunto", none: "Ei tietoa", f_sort: "Avoimet ladut ensin",
     down: "Lähde ei vastaa.", down_data: "Näytetään tiedot, jotka haettiin", down_empty: "Tietoja ei ole vielä saatu.",
     missing: "Entiteettiä ei löydy",
     f_title: "Otsikko", f_entities: "Ladut (Tila-sensorit)", f_snow: "Lumensyvyys (valinnainen)",
@@ -42,7 +42,7 @@ const TEXT = {
     classic: "Classic", freestyle: "Freestyle", both: "Classic + freestyle",
     lit: "Lit", snow: "Snow", title: "Ski trails",
     pick: "No trails yet. Pick the Status sensors of your trails in the card settings.",
-    prepared: "Base only", poor: "Poor", none: "No data", f_sort: "Open trails first",
+    prepared: "Base only", no_tracks: "No tracks yet", map: "Map", poor: "Poor", none: "No data", f_sort: "Open trails first",
     down: "The source does not answer.", down_data: "Showing the data fetched", down_empty: "No data has been received yet.",
     missing: "Entity not found",
     f_title: "Title", f_entities: "Trails (Status sensors)", f_snow: "Snow depth (optional)",
@@ -139,6 +139,11 @@ function rowStatus(st) {
   const limitation = st?.attributes?.limitation;
   if (["open", "groomed"].includes(st?.state) && STATUS[limitation]) return limitation;
   return STATUS[st?.state] ? st.state : "unknown";
+}
+
+// Whether the trail's name already tells its length ("Latu 5,1 km").
+function nameHasLength(name, km) {
+  return [...name.matchAll(/(\d+(?:[.,]\d+)?)\s*km\b/gi)].some((m) => Math.abs(Number(m[1].replace(",", ".")) - km) <= 0.2);
 }
 
 // Age of an old measurement, or nothing when it is recent or has no time.
@@ -267,21 +272,26 @@ class HiihtoladutCard extends HTMLElement {
     const age = ageText(a.last_groomed, t);
     const ageColor = age.hours == null ? AGE[3].color : AGE.find((x) => age.hours <= x.hours).color;
     const chips = [];
-    if (a.length_km != null) chips.push(`<span class="chip"><ha-icon icon="mdi:map-marker-distance"></ha-icon>${Number(a.length_km).toLocaleString(this._hass.language, { maximumFractionDigits: 1 })} km</span>`);
+    if (a.length_km != null && !nameHasLength(name, Number(a.length_km))) chips.push(`<span class="chip"><ha-icon icon="mdi:map-marker-distance"></ha-icon>${Number(a.length_km).toLocaleString(this._hass.language, { maximumFractionDigits: 1 })} km</span>`);
     if (a.style && a.style !== "unknown" && t[a.style]) chips.push(`<span class="chip"><ha-icon icon="mdi:ski-cross-country"></ha-icon>${esc(t[a.style])}</span>`);
     if (a.lit) chips.push(`<span class="chip"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon>${esc(t.lit)}</span>`);
-    if (a.condition && a.condition.toLowerCase() !== t[status].toLowerCase()) chips.push(`<span class="chip"><ha-icon icon="mdi:snowflake"></ha-icon>${esc(a.condition)}</span>`);
+    // The status already tells a limitation, so only what it leaves out is added.
+    if (status === "prepared") chips.push(`<span class="chip"><ha-icon icon="mdi:snowflake-off"></ha-icon>${esc(t.no_tracks)}</span>`);
+    else if (status !== "poor" && a.condition && a.condition.toLowerCase() !== t[status].toLowerCase()) chips.push(`<span class="chip"><ha-icon icon="mdi:snowflake"></ha-icon>${esc(a.condition)}</span>`);
+    if (/^https?:\/\//i.test(a.map_url || "")) {
+      chips.push(`<a class="chip map" href="${esc(a.map_url)}" target="_blank" rel="noreferrer" aria-label="${esc(`${t.map}: ${name}`)}"><ha-icon icon="mdi:map-outline"></ha-icon>${esc(t.map)}</a>`);
+    }
     const notes = this._config.show_notes && a.notes ? `<div class="notes">${esc(a.notes)}</div>` : "";
     // The source says open, but the integration found no recent proof of it.
     const closed = status === "closed"; // one line: nothing to ski there
     const unsure = status === "unknown" && a.source_status;
     const doubt = unsure ? `<div class="notes">${esc(t.unsure_note)}</div>` : "";
     return `
-      <div class="row ${status}" data-entity="${esc(id)}" tabindex="0" role="button">
+      <div class="row ${status}" data-entity="${esc(id)}">
         <div class="badge" style="--c:${s.color}"><ha-icon icon="${s.icon}"></ha-icon></div>
         <div class="main">
           <div class="top">
-            <span class="name">${esc(name)}</span>
+            <span class="name" tabindex="0" role="button">${esc(name)}</span>
             <span class="status" style="--c:${s.color}">${esc(unsure ? t.unsure : st.state === "unavailable" ? t.none : t[status])}</span>
           </div>
           ${closed ? "" : `<div class="age"><span class="dot" style="background:${ageColor}"></span>${esc(age.text)}</div>`}
@@ -335,7 +345,9 @@ class HiihtoladutCard extends HTMLElement {
         : this._hass.states[uvId].attributes?.source === "fmi_station" ? "UV: Ilmatieteen laitos" : "";
     const title = this._config.title ?? t.title;
     // Drawing again every minute must not drop the keyboard focus.
-    const focused = this.shadowRoot.activeElement?.dataset.entity;
+    const active = this.shadowRoot.activeElement;
+    const focused = active?.closest("[data-entity]")?.dataset.entity;
+    const focusedPart = active?.matches(".map") ? ".map" : "[tabindex]";
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }
@@ -378,7 +390,7 @@ class HiihtoladutCard extends HTMLElement {
         .uvnote ha-icon { flex: none; --mdc-icon-size: 20px; color: var(--c); }
         .rows { padding: 4px 8px 8px; position: relative; z-index: 1; }
         .row { display: flex; gap: 12px; padding: 10px 8px; border-radius: 12px; cursor: pointer; outline: none; }
-        .row:hover, .row:focus-visible { background: var(--secondary-background-color, rgba(0,0,0,.04)); }
+        .row:hover, .row:has(:focus-visible) { background: var(--secondary-background-color, rgba(0,0,0,.04)); }
         .row + .row { border-top: 1px solid var(--divider-color, rgba(0,0,0,.08)); border-radius: 0; }
         .badge { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
                  background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
@@ -395,7 +407,12 @@ class HiihtoladutCard extends HTMLElement {
         .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .chip { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; color: var(--primary-text-color);
                 background: var(--secondary-background-color, rgba(0,0,0,.05)); border-radius: 8px; padding: 3px 8px; }
-        .chip ha-icon { --mdc-icon-size: 14px; color: var(--secondary-text-color); }
+        /* The row takes the chips' own colour when pointed at, so they need another. */
+      .row:hover .chip, .row:has(:focus-visible) .chip { background: var(--ha-card-background, var(--card-background-color, #fff)); }
+      .chip.map { color: var(--primary-color, #2c78c4); font-weight: 500; text-decoration: none; padding: 5px 10px; margin: -2px 0; }
+      .chip.map ha-icon { color: inherit; }
+      .name:focus-visible, .chip.map:focus-visible { outline: 2px solid var(--primary-color, #2c78c4); outline-offset: 1px; }
+      .chip ha-icon { --mdc-icon-size: 14px; color: var(--secondary-text-color); }
         .notes { margin-top: 8px; font-size: .85rem; color: var(--secondary-text-color); border-left: 3px solid #2c78c4; padding: 2px 0 2px 8px; }
         .row.closed { padding: 6px 8px; align-items: center; }
       .row.closed .badge { width: 28px; height: 28px; margin: 0 6px; }
@@ -416,11 +433,19 @@ class HiihtoladutCard extends HTMLElement {
         ${footer || uvSource ? `<div class="footer">${esc(footer)}${footer && uvSource ? " · " : ""}${uvSource}</div>` : ""}
       </ha-card>`;
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) => {
-      const open = () => this._moreInfo(el.dataset.entity);
+      const open = (e) => {
+        if (e.target.closest?.("a")) return; // the map link opens the map, not the history
+        e.preventDefault();
+        this._moreInfo(el.dataset.entity);
+      };
       el.addEventListener("click", open);
-      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") open(e); });
     });
-    if (focused) this.shadowRoot.querySelector(`[data-entity="${CSS.escape(focused)}"][tabindex]`)?.focus({ preventScroll: true });
+    if (focused) {
+      const part = [...this.shadowRoot.querySelectorAll(`[data-entity="${CSS.escape(focused)}"]`)]
+        .map((el) => (focusedPart === "[tabindex]" && el.matches(focusedPart) ? el : el.querySelector(focusedPart))).find(Boolean);
+      part?.focus({ preventScroll: true });
+    }
   }
 }
 

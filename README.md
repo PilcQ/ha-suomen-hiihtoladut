@@ -60,7 +60,7 @@ Each followed trail becomes a device with these sensors:
 
 | Sensor | Description |
 | --- | --- |
-| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description`, `maintenance_source`, `limitation` (`prepared`: base laid but no tracks yet, `poor`: poor condition; the trail is still open), `source_status` (only when [the status is in doubt](#when-an-open-trail-is-shown-as-unknown)) |
+| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description`, `map_url`, `maintenance_source`, `limitation` (`prepared`: base laid but no tracks yet, `poor`: poor condition; the trail is still open), `source_status` (only when [the status is in doubt](#when-an-open-trail-is-shown-as-unknown)) |
 | Last groomed | Timestamp of the latest grooming, ready for automations |
 | In use (binary sensor) | `on` when the trail is open or groomed, `off` when closed. Attributes: `open_km`, `length_km`, `area_weather_entity` |
 | Open km | Kilometres of the trail in use now (counted per segment where the source reports segments, otherwise the whole length of an open trail) |
@@ -147,7 +147,7 @@ When Home Assistant is in Finnish, the entity IDs are Finnish too: `sensor.puijo
 | `uv_entity` | UV index sensor (default: the first trail's area) |
 | `uv_min` | Lowest UV index to warn about (default `3`). The card shows nothing about UV when neither the current index nor today's coming peak reaches it |
 
-The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history. An open trail without tracks or in poor condition is shown in orange as *Base only* or *Poor*. When a source does not answer, the card says so and tells the age of the data it shows.
+The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history, or **Map** to open it on the map of the source (for Riihimäki, the front page of the city map). An open trail without tracks or in poor condition is shown in orange as *Base only* or *Poor*. When a source does not answer, the card says so and tells the age of the data it shows.
 
 When the UV index is at least 3, or will be later today, the header shows it in yellow (3–5), orange (6–7) or red (8+), and a short note under the header tells how to protect yourself.
 

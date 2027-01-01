@@ -141,6 +141,9 @@
               "prepared": "Pohjustettu, ei latu-uraa",
               "poor": "Huono kunto"
             }
+          },
+          "map_url": {
+            "name": "Karttalinkki"
           }
         }
       },

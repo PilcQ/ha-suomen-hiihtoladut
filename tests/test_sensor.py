@@ -44,6 +44,8 @@ async def test_sensors(hass: HomeAssistant) -> None:
     assert status.attributes["lit"] is True
     assert status.attributes["notes"] == "Latu ajettu aamulla"
 
+    assert status.attributes["map_url"] == "https://example.com/t1"
+
     groomed = hass.states.get("sensor.peltosaari_5_km_last_groomed")
     assert groomed.state == GROOMED_AT.isoformat()
 

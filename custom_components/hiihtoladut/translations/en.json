@@ -141,6 +141,9 @@
               "prepared": "Base laid, no tracks yet",
               "poor": "Poor condition"
             }
+          },
+          "map_url": {
+            "name": "Map link"
           }
         }
       },
