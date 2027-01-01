@@ -38,7 +38,15 @@ from .const import (
     MAX_SCAN_INTERVAL_MINUTES,
     MIN_SCAN_INTERVAL_MINUTES,
 )
-from .providers import PROVIDERS, Area, ProviderError, Trail, TrailProvider, get_provider
+from .providers import (
+    PROVIDERS,
+    UNEXPECTED_DATA,
+    Area,
+    ProviderError,
+    Trail,
+    TrailProvider,
+    get_provider,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -127,7 +135,7 @@ class HiihtoladutConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
             try:
                 self._trails = await self._provider.async_get_trails(self._area.id)
-            except ProviderError:
+            except (ProviderError, *UNEXPECTED_DATA):
                 _LOGGER.exception("Fetching trails failed")
                 errors["base"] = "cannot_connect"
             else:
@@ -139,7 +147,7 @@ class HiihtoladutConfigFlow(ConfigFlow, domain=DOMAIN):
         if not self._areas:
             try:
                 self._areas = {a.id: a for a in await self._provider.async_get_areas()}
-            except ProviderError:
+            except (ProviderError, *UNEXPECTED_DATA):
                 _LOGGER.exception("Fetching areas failed")
                 return self.async_abort(reason="cannot_connect")
 

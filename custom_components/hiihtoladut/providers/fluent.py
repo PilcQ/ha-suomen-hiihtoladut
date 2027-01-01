@@ -155,6 +155,8 @@ class FluentProvider(TrailProvider):
         super().__init__(session)
         self._domains: dict[str, Area] = {}
         self._api: dict[str, str] = {}
+        #: Areas whose address is looked up again, because the last update failed.
+        self._recheck: set[str] = set()
 
     async def async_get_areas(self) -> list[Area]:
         """Every domain listed by the Finland Outdoors portal."""
@@ -175,8 +177,16 @@ class FluentProvider(TrailProvider):
         return sorted(self._domains.values(), key=lambda a: a.name)
 
     async def _api_url(self, area_id: str) -> str:
-        if area_id not in self._api:
-            await self.async_get_areas()
+        known = self._api.get(area_id)
+        if known is None or area_id in self._recheck:
+            try:
+                await self.async_get_areas()
+            except ProviderError:
+                if known is None:
+                    raise
+                # The portal is down, but the area's own service may work.
+                return known
+            self._recheck.discard(area_id)
         if area_id not in self._api:
             raise ProviderError(f"Fluent Outdoors domain {area_id} not found")
         return self._api[area_id]
@@ -187,20 +197,22 @@ class FluentProvider(TrailProvider):
             return await self._fetch_trails(await self._api_url(area_id))
         except ProviderError:
             # The service may have moved: look its address up again next time.
-            self._api.pop(area_id, None)
+            self._recheck.add(area_id)
             raise
 
     async def _fetch_trails(self, api: str) -> list[Trail]:
         self.data_problem = None
-        types = expect(await self._get_json(f"{api}/public/venue-type/list"), list, "venue types")
+        types, status_list, venues = await asyncio.gather(
+            self._get_json(f"{api}/public/venue-type/list"),
+            self._get_json(f"{api}/public/venue-status/list"),
+            self._get_json(f"{api}/public/venue/list"),
+        )
+        types = expect(types, list, "venue types")
         ski_types = {t["id"] for t in types if t.get("identifier") == SKITRACK}
         if not ski_types:
             return []
-        status_list = expect(
-            await self._get_json(f"{api}/public/venue-status/list"), list, "venue statuses"
-        )
-        statuses = {s["id"]: s for s in status_list}
-        venues = expect(await self._get_json(f"{api}/public/venue/list"), dict, "venues")
+        statuses = {s["id"]: s for s in expect(status_list, list, "venue statuses")}
+        venues = expect(venues, dict, "venues")
 
         trails, values, malformed = await asyncio.to_thread(
             parse_venues,

@@ -94,6 +94,10 @@ class ProviderDataError(ProviderError):
     """Raised when the source answers, but not in the format we know."""
 
 
+#: Raised by a provider that meets data it was not written for.
+UNEXPECTED_DATA = (AttributeError, LookupError, TypeError, ValueError)
+
+
 def groomed_or(status: TrailStatus, last_groomed: datetime | None, now: datetime) -> TrailStatus:
     """Upgrade an open/unknown trail to groomed when maintained recently."""
     if (

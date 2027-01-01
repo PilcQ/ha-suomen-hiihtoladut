@@ -22,7 +22,8 @@ STORED_QUERY = "fmi::observations::weather::simple"
 PARAMETER = "snow_aws"
 TEMPERATURE = "t2m"
 NS = {"BsWfs": "http://xml.fmi.fi/schema/wfs/2.0", "gml": "http://www.opengis.net/gml/3.2"}
-TIMEOUT = ClientTimeout(total=30)
+#: Short, because the trails wait for the snow depth at startup.
+TIMEOUT = ClientTimeout(total=10)
 SCAN_INTERVAL = timedelta(hours=1)
 #: A snow depth older than this is not shown.
 LOOKBACK = timedelta(hours=12)

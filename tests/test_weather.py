@@ -115,7 +115,7 @@ async def test_weather_entity(hass: HomeAssistant) -> None:
         patch("custom_components.hiihtoladut.weather.is_up", return_value=False),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
     state = hass.states.get("weather.riihimaki")
     assert state.state == "clear-night"  # sunny symbol, sun is down
@@ -149,6 +149,6 @@ async def test_weather_unavailable(hass: HomeAssistant) -> None:
         side_effect=FmiWeatherError("down"),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get("weather.riihimaki").state == "unavailable"
     assert hass.states.get("sensor.peltosaari_5_km_status").state == "groomed"
