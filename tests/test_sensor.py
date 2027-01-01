@@ -8,6 +8,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -167,3 +168,16 @@ async def test_last_opened_restored(hass: HomeAssistant, freezer: FrozenDateTime
     assert (
         hass.states.get("sensor.hirvijarvi_10_km_last_opened").state == "2026-12-16T08:00:00+00:00"
     )
+
+
+async def test_renamed_area_entity_is_found(hass: HomeAssistant) -> None:
+    """The card finds the fetch time also after the sensor got another entity ID."""
+    entry = _entry(hass, ["t1"])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    er.async_get(hass).async_update_entity(
+        "sensor.riihimaki_data_fetched", new_entity_id="sensor.suomi_riihimaki_data_fetched"
+    )
+    await hass.async_block_till_done()
+    status = hass.states.get("sensor.peltosaari_5_km_status")
+    assert status.attributes["area_fetched_entity"] == "sensor.suomi_riihimaki_data_fetched"

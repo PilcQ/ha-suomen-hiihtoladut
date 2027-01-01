@@ -239,7 +239,8 @@ class TrailSensor(TrailEntity, SensorEntity):
 
     @callback
     def _async_registry_updated(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
-        if event.data["action"] == "update":
+        # A renamed area entity must be found by its new id.
+        if event.data["action"] == "update" and "entity_id" not in event.data["changes"]:
             return
         hints = self._area_entities()
         if hints != getattr(self, "_area_hints", None):

@@ -12,7 +12,7 @@
  *   uv_min: 3                               # optional, lowest UV index to warn about
  *   sort: false                             # optional, keep the order of the entities
  */
-const CARD_VERSION = "1.2.0";
+const CARD_VERSION = "1.2.1";
 
 const TEXT = {
   fi: {
@@ -154,6 +154,18 @@ function oldAge(st, limit, t) {
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Text of the source, with every address as a link that shows only the site.
+function linked(text) {
+  return String(text).split(/(https?:\/\/[^\s<>"()]+)/i).map((part, i) => {
+    if (i % 2 === 0) return esc(part);
+    const end = part.match(/[.,;:!?]*$/)[0]; // punctuation of the sentence, not of the address
+    const address = end ? part.slice(0, -end.length) : part;
+    let site;
+    try { site = new URL(address).hostname.replace(/^www\./, ""); } catch { return esc(part); }
+    return `<a href="${esc(address)}" target="_blank" rel="noreferrer">${esc(site)}</a>${esc(end)}`;
+  }).join("");
+}
+
 class HiihtoladutCard extends HTMLElement {
   static getConfigForm() {
     return {
@@ -281,7 +293,7 @@ class HiihtoladutCard extends HTMLElement {
     if (/^https?:\/\//i.test(a.map_url || "")) {
       chips.push(`<a class="chip map" href="${esc(a.map_url)}" target="_blank" rel="noreferrer" aria-label="${esc(`${t.map}: ${name}`)}"><ha-icon icon="mdi:map-outline"></ha-icon>${esc(t.map)}</a>`);
     }
-    const notes = this._config.show_notes && a.notes ? `<div class="notes">${esc(a.notes)}</div>` : "";
+    const notes = this._config.show_notes && a.notes ? `<div class="notes">${linked(a.notes)}</div>` : "";
     // The source says open, but the integration found no recent proof of it.
     const closed = status === "closed"; // one line: nothing to ski there
     const unsure = status === "unknown" && a.source_status;
@@ -413,7 +425,9 @@ class HiihtoladutCard extends HTMLElement {
       .chip.map ha-icon { color: inherit; }
       .name:focus-visible, .chip.map:focus-visible { outline: 2px solid var(--primary-color, #2c78c4); outline-offset: 1px; }
       .chip ha-icon { --mdc-icon-size: 14px; color: var(--secondary-text-color); }
-        .notes { margin-top: 8px; font-size: .85rem; color: var(--secondary-text-color); border-left: 3px solid #2c78c4; padding: 2px 0 2px 8px; }
+        .notes { margin-top: 8px; font-size: .85rem; color: var(--secondary-text-color); border-left: 3px solid #2c78c4; padding: 2px 0 2px 8px;
+          white-space: pre-line; overflow-wrap: anywhere; }
+        .notes a { color: var(--primary-color, #2c78c4); }
         .row.closed { padding: 6px 8px; align-items: center; }
       .row.closed .badge { width: 28px; height: 28px; margin: 0 6px; }
       .row.closed .badge ha-icon { --mdc-icon-size: 18px; }
