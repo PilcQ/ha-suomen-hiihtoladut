@@ -70,7 +70,9 @@ async def test_update_failure_and_removed_trail(
     freezer.tick(timedelta(minutes=31))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.peltosaari_5_km_status").state == STATE_UNAVAILABLE
+    # The last known data stays, and its age is told.
+    assert hass.states.get("sensor.peltosaari_5_km_status").state == "groomed"
+    assert hass.states.get("sensor.riihimaki_data_fetched").attributes["source_ok"] is False
 
     FakeProvider.fail = False
     FakeProvider.trails = FakeProvider.trails[:1]

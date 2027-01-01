@@ -1,8 +1,11 @@
-"""Config flow: pick a source, then an area, then the trails to follow."""
+"""Config flow: pick an area, then the trails to follow."""
 
 from __future__ import annotations
 
+import asyncio
+from collections import Counter
 import logging
+import re
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -13,7 +16,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -25,6 +28,8 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
 )
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.translation import async_get_translations
 import voluptuous as vol
 
 from .const import (
@@ -38,6 +43,7 @@ from .const import (
     MAX_SCAN_INTERVAL_MINUTES,
     MIN_SCAN_INTERVAL_MINUTES,
 )
+from .coordinator import UPDATE_TIMEOUT
 from .providers import (
     PROVIDERS,
     UNEXPECTED_DATA,
@@ -45,24 +51,78 @@ from .providers import (
     ProviderError,
     Trail,
     TrailProvider,
+    TrailStatus,
     get_provider,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
+#: Seconds to wait for each source's list of areas.
+AREAS_TIMEOUT = 15
+#: More trails than this are picked from a searchable menu.
+MAX_TICK_LIST = 25
+
 # Entities of the whole area. Their unique IDs are "<entry unique id>_<key>".
-AREA_ENTITY_KEYS = ("open_km", "snow_depth", "uv_index", "weather")
+AREA_ENTITY_KEYS = ("open_km", "snow_depth", "uv_index", "weather", "last_fetched")
 
 
-def _trail_selector(trails: list[Trail]) -> SelectSelector:
+def _area_value(provider: str, area_id: str) -> str:
+    return f"{provider}|{area_id}"
+
+
+def _area_options(areas: dict[str, tuple[TrailProvider, Area]]) -> list[SelectOptionDict]:
+    """Areas by name; the source is told only when two of them have the same area."""
+    count = Counter(area.name for _, area in areas.values())
+    options = [
+        SelectOptionDict(
+            value=value,
+            label=area.name if count[area.name] == 1 else f"{area.name} ({provider.name})",
+        )
+        for value, (provider, area) in areas.items()
+    ]
+    return sorted(options, key=lambda option: option["label"].casefold())
+
+
+def _find_area(areas: dict[str, tuple[TrailProvider, Area]], text: str) -> str | None:
+    """Return the chosen area, also when its name was typed instead of picked."""
+    if text in areas:
+        return text
+    typed = text.strip().casefold()
+    found = [
+        option["value"] for option in _area_options(areas) if option["label"].casefold() == typed
+    ]
+    return found[0] if found else None
+
+
+async def _async_trail_selector(hass: HomeAssistant, trails: list[Trail]) -> SelectSelector:
+    """Trails to tick, with the length and status that help to tell them apart."""
+    texts = await async_get_translations(hass, hass.config.language, "entity", {DOMAIN})
+
+    def label(trail: Trail) -> str:
+        parts = [trail.name]
+        if trail.length_km and not re.search(r"\d\s*km\b", trail.name):
+            length = f"{trail.length_km:.1f}"
+            parts.append(
+                f"{length.replace('.', ',') if hass.config.language == 'fi' else length} km"
+            )
+        if trail.status is not TrailStatus.UNKNOWN:
+            key = f"component.{DOMAIN}.entity.sensor.status.state.{trail.status.value}"
+            parts.append(texts.get(key, trail.status.value))
+        return " · ".join(parts)
+
     return SelectSelector(
         SelectSelectorConfig(
             options=[
-                SelectOptionDict(value=t.id, label=t.name)
-                for t in sorted(trails, key=lambda t: t.name)
+                SelectOptionDict(value=t.id, label=label(t))
+                for t in sorted(trails, key=lambda t: t.name.casefold())
             ],
             multiple=True,
-            mode=SelectSelectorMode.LIST,
+            # Ticking is easiest in a short list, a long one needs the search of a menu.
+            mode=(
+                SelectSelectorMode.LIST
+                if len(trails) <= MAX_TICK_LIST
+                else SelectSelectorMode.DROPDOWN
+            ),
         )
     )
 
@@ -75,43 +135,11 @@ class HiihtoladutConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialise flow state."""
         self._provider: TrailProvider | None = None
-        self._areas: dict[str, Area] = {}
+        self._areas: dict[str, tuple[TrailProvider, Area]] = {}
+        #: Names of the sources whose areas are missing from the list.
+        self._missing: list[str] = []
         self._area: Area | None = None
         self._trails: list[Trail] = []
-
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the data source."""
-        if not PROVIDERS:
-            return self.async_abort(reason="no_providers")
-        current: Any = vol.UNDEFINED
-        if self.source == SOURCE_RECONFIGURE:
-            current = self._get_reconfigure_entry().data[CONF_PROVIDER]
-            if current not in PROVIDERS:
-                current = vol.UNDEFINED
-        if user_input is None and len(PROVIDERS) == 1:
-            user_input = {CONF_PROVIDER: next(iter(PROVIDERS))}
-        if user_input is not None:
-            self._provider = get_provider(
-                user_input[CONF_PROVIDER], async_get_clientsession(self.hass)
-            )
-            return await self.async_step_area()
-
-        return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_PROVIDER, default=current): SelectSelector(
-                        SelectSelectorConfig(
-                            options=[
-                                SelectOptionDict(value=key, label=cls.name)
-                                for key, cls in PROVIDERS.items()
-                            ],
-                            mode=SelectSelectorMode.LIST,
-                        )
-                    )
-                }
-            ),
-        )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -119,61 +147,98 @@ class HiihtoladutConfigFlow(ConfigFlow, domain=DOMAIN):
         """Move an existing entry to another area: the same steps as in the setup."""
         return await self.async_step_user()
 
-    async def async_step_area(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the municipality or resort."""
-        assert self._provider is not None
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose the municipality or resort; the data source follows from it."""
+        if not PROVIDERS:
+            return self.async_abort(reason="no_providers")
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            self._area = self._areas[user_input[CONF_AREA]]
-            unique_id = f"{self._provider.key}_{self._area.id}"
-            await self.async_set_unique_id(unique_id)
-            if (
-                self.source != SOURCE_RECONFIGURE
-                or self._get_reconfigure_entry().unique_id != unique_id
-            ):
-                self._abort_if_unique_id_configured()
-            try:
-                self._trails = await self._provider.async_get_trails(self._area.id)
-            except (ProviderError, *UNEXPECTED_DATA):
-                _LOGGER.exception("Fetching trails failed")
-                errors["base"] = "cannot_connect"
+            choice = _find_area(self._areas, user_input[CONF_AREA])
+            if choice is None:
+                errors[CONF_AREA] = "unknown_area"
             else:
-                if not self._trails:
-                    errors["base"] = "no_trails"
+                self._provider, self._area = self._areas[choice]
+                unique_id = f"{self._provider.key}_{self._area.id}"
+                await self.async_set_unique_id(unique_id)
+                if (
+                    self.source != SOURCE_RECONFIGURE
+                    or self._get_reconfigure_entry().unique_id != unique_id
+                ):
+                    self._abort_if_unique_id_configured()
+                try:
+                    async with asyncio.timeout(UPDATE_TIMEOUT):
+                        self._trails = await self._provider.async_get_trails(self._area.id)
+                except (ProviderError, TimeoutError, *UNEXPECTED_DATA):
+                    _LOGGER.exception("Fetching trails failed")
+                    errors["base"] = "cannot_connect"
                 else:
-                    return await self.async_step_trails()
+                    if self._trails:
+                        return await self.async_step_trails()
+                    errors["base"] = "no_trails"
 
         if not self._areas:
-            try:
-                self._areas = {a.id: a for a in await self._provider.async_get_areas()}
-            except (ProviderError, *UNEXPECTED_DATA):
-                _LOGGER.exception("Fetching areas failed")
+            await self._async_load_areas()
+            if not self._areas:
                 return self.async_abort(reason="cannot_connect")
+        if self._missing and not errors:
+            errors["base"] = "sources_missing"
 
         current: Any = vol.UNDEFINED
-        if self.source == SOURCE_RECONFIGURE:
+        if user_input is not None:
+            current = user_input[CONF_AREA]
+        elif self.source == SOURCE_RECONFIGURE:
             data = self._get_reconfigure_entry().data
-            if data[CONF_PROVIDER] == self._provider.key and data[CONF_AREA] in self._areas:
-                current = data[CONF_AREA]
+            if (value := _area_value(data[CONF_PROVIDER], data[CONF_AREA])) in self._areas:
+                current = value
         return self.async_show_form(
-            step_id="area",
+            step_id="user",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_AREA, default=current): SelectSelector(
                         SelectSelectorConfig(
-                            options=[
-                                SelectOptionDict(value=a.id, label=a.name)
-                                for a in sorted(self._areas.values(), key=lambda a: a.name)
-                            ],
+                            options=_area_options(self._areas),
                             mode=SelectSelectorMode.DROPDOWN,
+                            # Makes the list searchable. Typed text is matched to a name.
+                            custom_value=True,
                         )
                     )
                 }
             ),
             errors=errors,
-            description_placeholders={"provider": self._provider.name},
+            description_placeholders={"sources": ", ".join(self._missing)},
         )
+
+    async def _async_load_areas(self) -> None:
+        """Collect the areas of every source, side by side.
+
+        A source that does not answer gives the areas it listed the last time.
+        """
+        store: Store[dict[str, list[list[str]]]] = Store(self.hass, 1, f"{DOMAIN}.areas")
+        saved = await store.async_load() or {}
+        session = async_get_clientsession(self.hass)
+        fetched: dict[str, list[list[str]]] = {}
+        self._missing = []
+
+        async def load(provider: TrailProvider) -> list[Area]:
+            try:
+                async with asyncio.timeout(AREAS_TIMEOUT):
+                    areas = await provider.async_get_areas()
+            except (ProviderError, TimeoutError, *UNEXPECTED_DATA) as err:
+                _LOGGER.warning("Fetching the areas of %s failed: %r", provider.name, err)
+                areas = [Area(*area) for area in saved.get(provider.key, [])]
+                if not areas:
+                    self._missing.append(provider.name)
+            else:
+                fetched[provider.key] = [[area.id, area.name] for area in areas]
+            return areas
+
+        sources = [get_provider(key, session) for key in PROVIDERS]
+        for provider, areas in zip(sources, await asyncio.gather(*map(load, sources)), strict=True):
+            for area in areas:
+                self._areas[_area_value(provider.key, area.id)] = (provider, area)
+        if fetched:
+            await store.async_save(saved | fetched)
 
     async def async_step_trails(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Tick the trails to follow."""
@@ -201,11 +266,10 @@ class HiihtoladutConfigFlow(ConfigFlow, domain=DOMAIN):
             if entry.unique_id == self.unique_id:
                 available = {trail.id for trail in self._trails}
                 current = [t for t in entry.options.get(CONF_TRAILS, []) if t in available]
+        selector = await _async_trail_selector(self.hass, self._trails)
         return self.async_show_form(
             step_id="trails",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_TRAILS, default=current): _trail_selector(self._trails)}
-            ),
+            data_schema=vol.Schema({vol.Required(CONF_TRAILS, default=current): selector}),
             errors=errors,
             description_placeholders={"area": self._area.name},
         )
@@ -287,11 +351,12 @@ class HiihtoladutOptionsFlow(OptionsFlowWithReload):
         current = {**self.config_entry.options, **(user_input or {})}
         # A trail the source no longer lists has no checkbox, and the form would be refused.
         followed = [t for t in current.get(CONF_TRAILS, []) if t in coordinator.data]
+        selector = await _async_trail_selector(self.hass, trails)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_TRAILS, default=followed): _trail_selector(trails),
+                    vol.Required(CONF_TRAILS, default=followed): selector,
                     vol.Required(
                         CONF_SCAN_INTERVAL,
                         default=current.get(

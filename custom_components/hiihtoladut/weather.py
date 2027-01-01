@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.weather import (
     Forecast,
     WeatherEntity,
@@ -13,10 +15,11 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.sun import is_up
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import HiihtoladutConfigEntry
-from .fmi_weather import FmiWeatherCoordinator
+from .fmi_weather import FmiWeather, FmiWeatherCoordinator
 
 PARALLEL_UPDATES = 0
 ATTRIBUTION = "Sää: Ilmatieteen laitos (CC BY 4.0)"
@@ -55,13 +58,24 @@ class AreaWeather(CoordinatorEntity[FmiWeatherCoordinator], WeatherEntity):
 
     @property
     def available(self) -> bool:
-        """Unavailable when FMI has no data for the place."""
-        return super().available and self.coordinator.data is not None
+        """Unavailable when FMI has no data for the place. A failed fetch keeps the last data."""
+        return self.coordinator.data is not None
+
+    @property
+    def _weather(self) -> FmiWeather | None:
+        data = self.coordinator.data
+        return data.at(dt_util.utcnow()) if data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Time of the temperature, so that old weather can be told from new."""
+        data = self._weather
+        return {"observed": data.observed if data else None}
 
     @property
     def condition(self) -> str | None:
         """Current condition; clear sky is clear-night after sunset."""
-        data = self.coordinator.data
+        data = self._weather
         if data is None or data.condition is None:
             return None
         if data.condition == "sunny" and not is_up(self.hass):
@@ -71,7 +85,8 @@ class AreaWeather(CoordinatorEntity[FmiWeatherCoordinator], WeatherEntity):
     @property
     def native_temperature(self) -> float | None:
         """Observed temperature."""
-        return self.coordinator.data.temperature if self.coordinator.data else None
+        data = self._weather
+        return data.temperature if data else None
 
     @property
     def native_wind_speed(self) -> float | None:
@@ -85,7 +100,7 @@ class AreaWeather(CoordinatorEntity[FmiWeatherCoordinator], WeatherEntity):
 
     async def async_forecast_hourly(self) -> list[Forecast] | None:
         """Hourly forecast for the next day."""
-        data = self.coordinator.data
+        data = self._weather
         if data is None:
             return None
         return [

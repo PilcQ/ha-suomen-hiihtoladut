@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from . import register
 from .base import (
+    LIMITED_PREPARED,
     Area,
     ProviderDataError,
     SkiStyle,
@@ -42,6 +43,8 @@ CONDITION_STATUS = {
     "satisfactory": TrailStatus.OPEN,
     "groomed": TrailStatus.OPEN,  # base laid, no tracks yet
 }
+
+LIMITED = {"groomed": LIMITED_PREPARED}
 
 
 def _text(value: Any, lang: str = "fi") -> str | None:
@@ -75,7 +78,7 @@ def parse_unit(unit: dict[str, Any], now: datetime) -> Trail:
     status = TrailStatus.UNKNOWN
     if condition:
         status = CONDITION_STATUS.get(condition.get("value"), TrailStatus.UNKNOWN)
-    status = groomed_or(status, last_groomed, now)
+    reported, status = status, groomed_or(status, last_groomed, now)
 
     classic = bool(extra.get("lipas.skiTrackTraditional"))
     freestyle = bool(extra.get("lipas.skiTrackFreestyle"))
@@ -106,7 +109,9 @@ def parse_unit(unit: dict[str, Any], now: datetime) -> Trail:
         extra={
             "condition_updated": _time(condition),
             "description": extra.get("lipas.infoFi"),
+            "limitation": LIMITED.get(condition.get("value")) if condition else None,
         },
+        reported=reported,
     )
 
 

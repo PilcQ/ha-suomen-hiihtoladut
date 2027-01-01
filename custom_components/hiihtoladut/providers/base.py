@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 import json
-from typing import Any
+from typing import Any, Self
 
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from homeassistant.util import dt as dt_util
@@ -62,6 +62,21 @@ class Trail:
     #: Kilometres in use now, when the source reports status per segment.
     open_km: float | None = None
     extra: dict[str, object] = field(default_factory=dict)
+    #: The source's own status, before a recent grooming upgraded it to groomed.
+    reported: TrailStatus | None = None
+
+    @classmethod
+    def from_saved(cls, data: dict[str, Any]) -> Self:
+        """Rebuild a trail that was saved on disk."""
+        reported = data.get("reported")
+        return cls(
+            **data
+            | {
+                "status": TrailStatus(data["status"]),
+                "style": SkiStyle(data["style"]),
+                "reported": TrailStatus(reported) if reported else None,
+            }
+        )
 
     @property
     def confirmed_at(self) -> datetime | None:
@@ -93,6 +108,10 @@ class ProviderError(Exception):
 class ProviderDataError(ProviderError):
     """Raised when the source answers, but not in the format we know."""
 
+
+#: Values of the "limitation" attribute: the trail is open, but not in normal shape.
+LIMITED_PREPARED = "prepared"  # base laid, no tracks yet
+LIMITED_POOR = "poor"
 
 #: Raised by a provider that meets data it was not written for.
 UNEXPECTED_DATA = (AttributeError, LookupError, TypeError, ValueError)

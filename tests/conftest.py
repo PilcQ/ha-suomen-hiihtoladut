@@ -71,6 +71,12 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 
 @pytest.fixture(autouse=True)
+def storage_in_memory(hass_storage: dict) -> dict:
+    """Keep the saved responses in memory instead of on disk."""
+    return hass_storage
+
+
+@pytest.fixture(autouse=True)
 def fake_provider() -> Generator[type[FakeProvider]]:
     """Register only the fake provider for the duration of a test."""
     saved = dict(providers.PROVIDERS)

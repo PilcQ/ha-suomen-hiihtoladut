@@ -18,6 +18,8 @@ from homeassistant.util import dt as dt_util
 
 from . import register
 from .base import (
+    LIMITED_POOR,
+    LIMITED_PREPARED,
     Area,
     ProviderDataError,
     ProviderError,
@@ -42,7 +44,7 @@ STATUS_MAP = {
     "Prepared": TrailStatus.OPEN,  # base laid, no tracks yet
     "BadCondition": TrailStatus.OPEN,
 }
-EXPLAINED = ("Prepared", "BadCondition")
+LIMITED = {"Prepared": LIMITED_PREPARED, "BadCondition": LIMITED_POOR}
 IS_OPEN = {True: TrailStatus.OPEN, False: TrailStatus.CLOSED}
 
 EARTH_RADIUS_KM = 6371.0088
@@ -96,12 +98,12 @@ def parse_venue(
     value = props.get("status") or ""
     # A status added after this was written still tells whether the trail is open.
     status = STATUS_MAP.get(value) or IS_OPEN.get(props.get("isOpen"), TrailStatus.UNKNOWN)
-    status = groomed_or(status, last_groomed, now)
+    reported, status = status, groomed_or(status, last_groomed, now)
 
     condition = None
     if (status_id := props.get("statusId")) and status_id in statuses:
         condition = _text(statuses[status_id].get("name"))
-    elif value in EXPLAINED:
+    elif value in LIMITED:
         named = (s for s in statuses.values() if s.get("identifier") == value)
         condition = _text(next(named, {}).get("name"))
 
@@ -115,7 +117,8 @@ def parse_venue(
         condition=condition,
         notes=props.get("description") or None,
         url=f"{site}/?venue={props['id']}",
-        extra={"maintenance_source": source},
+        extra={"maintenance_source": source, "limitation": LIMITED.get(value)},
+        reported=reported,
     )
 
 

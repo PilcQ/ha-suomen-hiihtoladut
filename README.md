@@ -40,6 +40,8 @@ The integration is modular: every data source is a provider behind one shared in
 
 Data is fetched straight from each source, by default every 30 minutes (hourly for the map services, which update once an hour), so the services are not loaded needlessly.
 
+The last successful answer of every source is kept on disk. Home Assistant shows it at once when it starts and fetches new data in the background, so a slow source never delays the start. When a source does not answer, the last known data stays visible, and the **Data fetched** sensor and the card tell how old it is. Only the UV index disappears when its forecast is over a day old and no measurement is available.
+
 The map services report each short trail segment separately. A trail counts as open when at least 60 % of its length, or at least 2 km, is in use, so a single stray segment does not flip the status.
 
 ### When an open trail is shown as unknown
@@ -58,13 +60,13 @@ Each followed trail becomes a device with these sensors:
 
 | Sensor | Description |
 | --- | --- |
-| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description`, `maintenance_source`, `source_status` (only when [the status is in doubt](#when-an-open-trail-is-shown-as-unknown)) |
+| Status | `groomed` (maintained in the last 24 h), `open`, `closed` or `unknown`. Attributes: `last_groomed`, `style`, `length_km`, `lit`, `condition`, `condition_updated`, `notes`, `description`, `maintenance_source`, `limitation` (`prepared`: base laid but no tracks yet, `poor`: poor condition; the trail is still open), `source_status` (only when [the status is in doubt](#when-an-open-trail-is-shown-as-unknown)) |
 | Last groomed | Timestamp of the latest grooming, ready for automations |
 | In use (binary sensor) | `on` when the trail is open or groomed, `off` when closed. Attributes: `open_km`, `length_km`, `area_weather_entity` |
 | Open km | Kilometres of the trail in use now (counted per segment where the source reports segments, otherwise the whole length of an open trail) |
 | Last opened | When the trail last changed from closed to open. The sources do not report this, so it is inferred from status changes and kept over restarts; it stays unknown until an opening is seen |
 
-Each area also gets a **Trails open km** sensor (sum over the followed trails, with `trails_open` and `trails_total` attributes), a **Snow depth** sensor (cm) and a **weather** entity (temperature, wind, humidity, condition and a 24 h hourly forecast) from Finnish Meteorological Institute open data.
+Each area also gets a **Data fetched** sensor (when the trail source last answered; its `source_ok` attribute is `false` when the latest attempt failed), a **Trails open km** sensor (sum over the followed trails, with `trails_open` and `trails_total` attributes), a **Snow depth** sensor (cm) and a **weather** entity (temperature, wind, humidity, condition and a 24 h hourly forecast) from Finnish Meteorological Institute open data.
 
 The **UV index** sensor shows the UV index of the moment as a whole number, forecast for the area's own coordinates with clouds included. Attributes: `level` (`low`, `moderate` from 3, `high` from 6, `very_high` from 8), `peak_today`, `peak_time` and `source`. The forecast is the Copernicus (CAMS) model from [Open-Meteo](https://open-meteo.com/), whose grid is about 45 km, so it describes the area rather than a single trail. If it cannot be fetched, the sensor uses the latest measurement of the nearest of FMI's five UV stations (at most 300 km away), and tells its `station`, `distance_km` and `observed`.
 
@@ -72,7 +74,7 @@ Compared with the measurements of those five stations in 2026, the forecast was 
 
 ### Notices when a source breaks
 
-Some of the sources have no official API, so they can change in the middle of the season. When a problem has lasted for at least three hours, a notice appears in **Settings → Repairs**:
+Some of the sources have no official API, so they can change in the middle of the season. The last known data stays visible. When a problem has lasted for at least three hours, a notice appears in **Settings → Repairs**:
 
 | Notice | Meaning |
 | --- | --- |
@@ -131,9 +133,12 @@ entities:
 show_notes: true
 ```
 
+When Home Assistant is in Finnish, the entity IDs are Finnish too: `sensor.puijon_ensilumenlatu_1_5_km_tila`.
+
 | Option | Description |
 | --- | --- |
 | `entities` | **Required.** Status sensors of the trails to show |
+| `sort` | Show open trails first, the latest groomed on top, and closed trails last (default `true`). `false` keeps your own order |
 | `title` | Card title (default "Hiihtoladut" / "Ski trails") |
 | `snow_entity` | Snow depth sensor shown in the header (default: the first trail's area) |
 | `weather_entity` | Weather entity shown in the header (default: the first trail's area; any weather entity works) |
@@ -142,7 +147,7 @@ show_notes: true
 | `uv_entity` | UV index sensor (default: the first trail's area) |
 | `uv_min` | Lowest UV index to warn about (default `3`). The card shows nothing about UV when neither the current index nor today's coming peak reaches it |
 
-The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history.
+The dot next to the grooming time shows freshness: green within 4 h, teal within 12 h, blue within 48 h, grey after that. Tap a trail for its history. An open trail without tracks or in poor condition is shown in orange as *Base only* or *Poor*. When a source does not answer, the card says so and tells the age of the data it shows.
 
 When the UV index is at least 3, or will be later today, the header shows it in yellow (3–5), orange (6–7) or red (8+), and a short note under the header tells how to protect yourself.
 
@@ -160,7 +165,7 @@ The integration is in the default catalog of the Home Assistant Marketplace, so 
 
    [![Open your Home Assistant instance and start setting up the integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hiihtoladut)
 
-4. Choose the data source, your municipality or resort, and tick the trails you want to follow.
+4. Choose your municipality or resort (type to search; the data source follows from it) and tick the trails you want to follow.
 
 You can change the followed trails and the update interval later from the integration's **Configure** menu.
 
@@ -176,9 +181,11 @@ Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha
 | --- | --- |
 | "Could not reach the data source" | The municipality's service may be down. Try again later. |
 | A notice in **Settings → Repairs** | See [Notices when a source breaks](#notices-when-a-source-breaks). If the trail data has changed, update the integration, or report the problem with the diagnostics. |
+| The card says the source does not answer | The last known data is shown until the service works again. You do not need to do anything. |
+| A municipality is missing from the setup list | Its service does not answer now; the form names the service. Try again later. |
 | A trail is `unknown` | The source does not report a status for it at the moment, or its "open" [is in doubt after a thaw](#when-an-open-trail-is-shown-as-unknown). |
 | A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. The missing trail is dropped when you save. |
-| **Configure** says the area is not loaded | The source did not answer when Home Assistant started. Setup is retried automatically; try again when the area works. |
+| **Configure** says the area is not loaded | The source did not answer when the area was added. Setup is retried automatically; try again when the area works. |
 | **Configure** says the source lists no trails | The source returned an empty list, often only for a while. Your followed trails are kept; try again later. |
 | The card does not show up | Reload the page without the cache (Ctrl+F5), or restart the mobile app. |
 

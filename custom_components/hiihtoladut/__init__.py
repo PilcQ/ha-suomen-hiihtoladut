@@ -7,7 +7,7 @@ from pathlib import Path
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
@@ -19,6 +19,7 @@ from .fmi_weather import FmiWeatherCoordinator
 from .health import async_clear_health
 from .providers import get_provider
 from .snow import SnowDepthCoordinator
+from .store import AreaStore
 from .uv import UvCoordinator
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.WEATHER]
@@ -61,29 +62,52 @@ async def _async_refresh_weather_and_uv(weather: FmiWeatherCoordinator, uv: UvCo
     await uv.async_refresh()
 
 
+async def _async_refresh_trails(coordinator: HiihtoladutCoordinator) -> None:
+    """First update after a start; the snow depth first, as it can put a trail in doubt."""
+    if coordinator.snow is not None:
+        await coordinator.snow.async_refresh()
+    await coordinator.async_refresh()
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> bool:
-    """Set up a trail area from a config entry."""
+    """Set up a trail area from a config entry.
+
+    The data saved on disk is shown at once and new data is fetched in the
+    background. Only a new area, which has nothing to show yet, waits for its
+    first trails, and never while Home Assistant starts.
+    """
     session = async_get_clientsession(hass)
     provider = get_provider(entry.data[CONF_PROVIDER], session)
-    coordinator = HiihtoladutCoordinator(hass, entry, provider)
-    await coordinator.async_config_entry_first_refresh()
+    store = AreaStore(hass, entry)
+    await store.async_load()
+    coordinator = HiihtoladutCoordinator(hass, entry, provider, store)
+    wait = not coordinator.has_data and hass.state is CoreState.running
+    if wait:
+        await coordinator.async_config_entry_first_refresh()
+    elif not coordinator.has_data:
+        coordinator.data = {}
 
     # Snow depth, weather and UV index are a bonus: their failure must never block the trails.
     places = fmi_places(entry.data.get(CONF_AREA_NAME), entry.data[CONF_AREA])
-    coordinator.snow = SnowDepthCoordinator(hass, entry, session, places)
-    coordinator.weather = FmiWeatherCoordinator(hass, entry, session, places)
+    coordinator.snow = SnowDepthCoordinator(hass, entry, session, places, store)
+    coordinator.weather = FmiWeatherCoordinator(hass, entry, session, places, store)
     weather = coordinator.weather
-    coordinator.uv = UvCoordinator(hass, entry, session, lambda: weather.position)
+    coordinator.uv = UvCoordinator(hass, entry, session, lambda: weather.position, store)
     # In the background, so that a slow weather service does not delay the trails.
     entry.async_create_background_task(
         hass,
         _async_refresh_weather_and_uv(weather, coordinator.uv),
         f"{DOMAIN} weather {entry.entry_id}",
     )
-    # Waited for: without the snow depth a doubtful trail would first look open.
-    await coordinator.snow.async_refresh()
+    if wait:
+        # Without the snow depth a doubtful trail would first look open.
+        await coordinator.snow.async_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if not wait:
+        entry.async_create_background_task(
+            hass, _async_refresh_trails(coordinator), f"{DOMAIN} trails {entry.entry_id}"
+        )
     return True
 
 
@@ -95,5 +119,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> None:
-    """Clean up after an entry that was removed while its source was down."""
+    """Clean up after an entry that was removed."""
     async_clear_health(hass, entry)
+    await AreaStore(hass, entry).async_remove()

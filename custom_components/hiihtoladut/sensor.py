@@ -14,7 +14,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UV_INDEX, UnitOfLength
+from homeassistant.const import UV_INDEX, EntityCategory, UnitOfLength
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -83,7 +83,7 @@ async def async_setup_entry(
         )
 
     async_follow_trails(entry, add_trails)
-    entities: list[SensorEntity] = []
+    entities: list[SensorEntity] = [LastFetchedSensor(coordinator)]
     if followed := entry.options.get(CONF_TRAILS, []):
         entities.append(AreaOpenKmSensor(coordinator, followed))
     if coordinator.snow is not None:
@@ -137,7 +137,7 @@ def area_device(entry: HiihtoladutConfigEntry) -> DeviceInfo:
 
 
 def area_entity_ids(hass: HomeAssistant, unique_id: str | None) -> dict[str, str]:
-    """Entity ids of the area's weather, snow depth and UV index, for the card and blueprint."""
+    """Entity ids of the area's own entities, for the card and the blueprints."""
     registry = er.async_get(hass)
     found = {
         "area_weather_entity": registry.async_get_entity_id(
@@ -145,6 +145,9 @@ def area_entity_ids(hass: HomeAssistant, unique_id: str | None) -> dict[str, str
         ),
         "area_snow_entity": registry.async_get_entity_id(
             "sensor", DOMAIN, f"{unique_id}_snow_depth"
+        ),
+        "area_fetched_entity": registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{unique_id}_last_fetched"
         ),
         "area_uv_entity": registry.async_get_entity_id("sensor", DOMAIN, f"{unique_id}_uv_index"),
     }
@@ -176,8 +179,12 @@ class TrailEntity(CoordinatorEntity[HiihtoladutCoordinator]):
 
     @property
     def available(self) -> bool:
-        """Unavailable when the trail disappears from the source."""
-        return super().available and self._trail is not None
+        """Unavailable when the trail disappears from the source.
+
+        A failed fetch keeps the last known data; the area's "data fetched"
+        sensor tells its age.
+        """
+        return self._trail is not None
 
 
 class TrailSensor(TrailEntity, SensorEntity):
@@ -337,6 +344,11 @@ class AreaOpenKmSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
         if (snow := self.coordinator.snow) is not None:
             self.async_on_remove(snow.async_add_listener(self._handle_coordinator_update))
 
+    @property
+    def available(self) -> bool:
+        """A failed fetch keeps the last known data."""
+        return True
+
     def _values(self) -> list[float]:
         trails = (self.coordinator.trail(t) for t in self._trail_ids)
         return [km for t in trails if t is not None and (km := t.km_open) is not None]
@@ -357,6 +369,37 @@ class AreaOpenKmSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
         }
 
 
+class LastFetchedSensor(CoordinatorEntity[HiihtoladutCoordinator], SensorEntity):
+    """When the trail source last answered: the age of everything shown."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "last_fetched"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: HiihtoladutCoordinator) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator)
+        entry = coordinator.config_entry
+        self._attr_unique_id = f"{entry.unique_id}_last_fetched"
+        self._attr_device_info = area_device(entry)
+
+    @property
+    def available(self) -> bool:
+        """Most useful exactly when the source is down."""
+        return True
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the time of the last successful fetch."""
+        return self.coordinator.fetched
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Whether the source answered the latest attempt."""
+        return {"source_ok": self.coordinator.source_ok}
+
+
 class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):
     """Snow depth near the area, from the Finnish Meteorological Institute."""
 
@@ -375,8 +418,8 @@ class SnowDepthSensor(CoordinatorEntity[SnowDepthCoordinator], SensorEntity):
 
     @property
     def available(self) -> bool:
-        """Unavailable when FMI has no station data for the place."""
-        return super().available and self.coordinator.data is not None
+        """Unavailable when FMI has no station data. A failed fetch keeps the last depth."""
+        return self.coordinator.data is not None
 
     @property
     def native_value(self) -> float | None:

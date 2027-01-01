@@ -2,15 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Valitse tietolähde",
-        "description": "Valitse palvelu, jota kuntasi käyttää latutiedoissa.",
-        "data": {
-          "provider": "Tietolähde"
-        }
-      },
-      "area": {
-        "title": "Valitse alue",
-        "description": "Palvelun {provider} kunnat ja hiihtokeskukset.",
+        "title": "Valitse kunta tai hiihtokeskus",
+        "description": "Kirjoita nimen alkua, niin lista suodattuu. Tietolähde valitaan kunnan mukaan.",
         "data": {
           "area": "Kunta tai hiihtokeskus"
         }
@@ -22,14 +15,16 @@
           "trails": "Ladut"
         },
         "data_description": {
-          "trails": "Jokaisesta ladusta tulee oma laite."
+          "trails": "Jokaisesta ladusta tulee oma laite. Valintaa voi muuttaa myöhemmin."
         }
       }
     },
     "error": {
       "cannot_connect": "Tietolähteeseen ei saatu yhteyttä.",
       "no_trails": "Alueella ei ole nyt latuja.",
-      "no_selection": "Valitse vähintään yksi latu."
+      "no_selection": "Valitse vähintään yksi latu.",
+      "unknown_area": "Tällä nimellä ei löydy aluetta. Valitse alue listasta.",
+      "sources_missing": "Näiden palvelujen kunnat puuttuvat listasta, koska palvelu ei vastaa nyt: {sources}. Muut voit valita."
     },
     "abort": {
       "already_configured": "Tämä alue on jo lisätty.",
@@ -139,6 +134,13 @@
           },
           "segments_open": {
             "name": "Osuuksia käytössä"
+          },
+          "limitation": {
+            "name": "Rajoitus",
+            "state": {
+              "prepared": "Pohjustettu, ei latu-uraa",
+              "poor": "Huono kunto"
+            }
           }
         }
       },
@@ -211,17 +213,25 @@
             "name": "Latuja seurannassa"
           }
         }
+      },
+      "last_fetched": {
+        "name": "Tiedot haettu",
+        "state_attributes": {
+          "source_ok": {
+            "name": "Lähde vastaa"
+          }
+        }
       }
     }
   },
   "issues": {
     "source_unreachable": {
       "title": "{area}: latutietoja ei saada haettua",
-      "description": "{source} ei ole vastannut useaan tuntiin, joten alueen {area} ladut eivät ole käytettävissä.\n\nPalvelussa on todennäköisesti tilapäinen katko. Sinun ei tarvitse tehdä mitään: haku jatkuu, ja tämä ilmoitus poistuu, kun palvelu taas vastaa.\n\nJos vika kestää päiviä, palvelu on voinut muuttaa. Tarkista, onko integraatioon päivitystä, tai ilmoita viasta ja liitä mukaan alueen {area} diagnostiikka (Asetukset → Laitteet ja palvelut → Suomen hiihtoladut → ⋮ → Lataa diagnostiikka).\n\nVirhe: {error}"
+      "description": "{source} ei ole vastannut useaan tuntiin, joten alueen {area} laduista näytetään viimeksi haetut tiedot.\n\nPalvelussa on todennäköisesti tilapäinen katko. Sinun ei tarvitse tehdä mitään: haku jatkuu, ja tämä ilmoitus poistuu, kun palvelu taas vastaa.\n\nJos vika kestää päiviä, palvelu on voinut muuttaa. Tarkista, onko integraatioon päivitystä, tai ilmoita viasta ja liitä mukaan alueen {area} diagnostiikka (Asetukset → Laitteet ja palvelut → Suomen hiihtoladut → ⋮ → Lataa diagnostiikka).\n\nVirhe: {error}"
     },
     "source_changed": {
       "title": "{area}: latutietojen muoto on muuttunut",
-      "description": "{source} vastaa, mutta sen tiedot eivät ole enää integraation tuntemassa muodossa. Alueen {area} ladut voivat puuttua käytöstä tai niiden tila olla tuntematon.\n\n1. Tarkista, onko integraatioon päivitystä.\n2. Jos ei ole, ilmoita viasta GitHubissa ja liitä mukaan alueen {area} diagnostiikka (Asetukset → Laitteet ja palvelut → Suomen hiihtoladut → ⋮ → Lataa diagnostiikka).\n\nTämä ilmoitus poistuu, kun tiedot ovat taas luettavissa.\n\nLisätieto: {error}"
+      "description": "{source} vastaa, mutta sen tiedot eivät ole enää integraation tuntemassa muodossa. Alueen {area} laduista näytetään viimeksi luetut tiedot, tai niiden tila voi olla tuntematon.\n\n1. Tarkista, onko integraatioon päivitystä.\n2. Jos ei ole, ilmoita viasta GitHubissa ja liitä mukaan alueen {area} diagnostiikka (Asetukset → Laitteet ja palvelut → Suomen hiihtoladut → ⋮ → Lataa diagnostiikka).\n\nTämä ilmoitus poistuu, kun tiedot ovat taas luettavissa.\n\nLisätieto: {error}"
     },
     "trails_missing": {
       "title": "{area}: seurattu latu puuttuu",

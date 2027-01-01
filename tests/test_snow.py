@@ -19,6 +19,7 @@ from custom_components.hiihtoladut.snow import (
     async_fetch_snow_depth,
     parse_snow_depth,
 )
+from custom_components.hiihtoladut.store import AreaStore
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SNOW_XML = (FIXTURES / "fmi_snow.xml").read_text(encoding="utf-8")
@@ -146,7 +147,11 @@ async def test_place_fallback(hass: HomeAssistant, aioclient_mock: AiohttpClient
     entry = MockConfigEntry(domain=DOMAIN)
     entry.add_to_hass(hass)
     coordinator = SnowDepthCoordinator(
-        hass, entry, async_get_clientsession(hass), ["Sotkamo Vuokatti", "sotkamo"]
+        hass,
+        entry,
+        async_get_clientsession(hass),
+        ["Sotkamo Vuokatti", "sotkamo"],
+        AreaStore(hass, entry),
     )
     await coordinator.async_refresh()
     assert coordinator.data.depth_cm == 6.0

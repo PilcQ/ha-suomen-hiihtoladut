@@ -41,6 +41,7 @@ async def async_get_config_entry_diagnostics(
     return result | {
         "responses": coordinator.provider.responses,
         "last_update_success": coordinator.last_update_success,
+        "data_fetched": coordinator.fetched.isoformat() if coordinator.fetched else None,
         "last_error": repr(error) if error else None,
         "update_interval": str(coordinator.update_interval),
         "trail_count": len(coordinator.data),

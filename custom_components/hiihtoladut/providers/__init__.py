@@ -5,6 +5,8 @@ from __future__ import annotations
 from aiohttp import ClientSession
 
 from .base import (
+    LIMITED_POOR,
+    LIMITED_PREPARED,
     UNEXPECTED_DATA,
     Area,
     ProviderDataError,
@@ -33,6 +35,8 @@ def get_provider(key: str, session: ClientSession) -> TrailProvider:
 
 
 __all__ = [
+    "LIMITED_POOR",
+    "LIMITED_PREPARED",
     "PROVIDERS",
     "UNEXPECTED_DATA",
     "Area",
