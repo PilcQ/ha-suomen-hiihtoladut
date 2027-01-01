@@ -8,9 +8,8 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_TRAILS
 from .coordinator import HiihtoladutConfigEntry, HiihtoladutCoordinator
-from .sensor import TrailEntity, area_entity_ids
+from .sensor import TrailEntity, area_entity_ids, async_follow_trails
 
 PARALLEL_UPDATES = 0
 
@@ -22,10 +21,9 @@ async def async_setup_entry(
 ) -> None:
     """Create an in-use sensor for every followed trail."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        TrailInUseSensor(coordinator, trail_id)
-        for trail_id in entry.options.get(CONF_TRAILS, [])
-        if trail_id in coordinator.data
+    async_follow_trails(
+        entry,
+        lambda trail_ids: async_add_entities(TrailInUseSensor(coordinator, t) for t in trail_ids),
     )
 
 

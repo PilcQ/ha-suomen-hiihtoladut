@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 from homeassistant.components.frontend import add_extra_js_url
@@ -56,6 +55,12 @@ def fmi_places(name: str | None, area_id: str) -> list[str]:
     return list(dict.fromkeys(c for c in candidates if c))
 
 
+async def _async_refresh_weather_and_uv(weather: FmiWeatherCoordinator, uv: UvCoordinator) -> None:
+    """First weather and UV update; the UV index needs the position from the weather."""
+    await weather.async_refresh()
+    await uv.async_refresh()
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> bool:
     """Set up a trail area from a config entry."""
     session = async_get_clientsession(hass)
@@ -67,10 +72,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiihtoladutConfigEntry) 
     places = fmi_places(entry.data.get(CONF_AREA_NAME), entry.data[CONF_AREA])
     coordinator.snow = SnowDepthCoordinator(hass, entry, session, places)
     coordinator.weather = FmiWeatherCoordinator(hass, entry, session, places)
-    await asyncio.gather(coordinator.snow.async_refresh(), coordinator.weather.async_refresh())
     weather = coordinator.weather
     coordinator.uv = UvCoordinator(hass, entry, session, lambda: weather.position)
-    await coordinator.uv.async_refresh()
+    # In the background, so that a slow weather service does not delay the trails.
+    entry.async_create_background_task(
+        hass,
+        _async_refresh_weather_and_uv(weather, coordinator.uv),
+        f"{DOMAIN} weather {entry.entry_id}",
+    )
+    # Waited for: without the snow depth a doubtful trail would first look open.
+    await coordinator.snow.async_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

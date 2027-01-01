@@ -90,6 +90,7 @@ async def test_unknown_domain(hass: HomeAssistant, aioclient_mock: AiohttpClient
 async def test_no_ski_type(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     aioclient_mock.get(DOMAIN_LIST_URL, json=_load("fluent_domains.json"))
     aioclient_mock.get(f"{KUOPIO}/public/venue-type/list", json=[])
+    _mock_kuopio(aioclient_mock)
     provider = FluentProvider(async_get_clientsession(hass))
     assert await provider.async_get_trails("kuopio") == []
 

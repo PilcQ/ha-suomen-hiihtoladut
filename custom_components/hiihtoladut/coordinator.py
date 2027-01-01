@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
@@ -14,7 +15,14 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_AREA, CONF_SCAN_INTERVAL, CONF_TRAILS, DEFAULT_SCAN_INTERVAL, DOMAIN
 from .fmi_weather import FmiWeatherCoordinator
 from .health import CHANGED, UNREACHABLE, async_get_health
-from .providers import ProviderDataError, ProviderError, Trail, TrailProvider, TrailStatus
+from .providers import (
+    UNEXPECTED_DATA,
+    ProviderDataError,
+    ProviderError,
+    Trail,
+    TrailProvider,
+    TrailStatus,
+)
 from .snow import SnowDepth, SnowDepthCoordinator
 from .uv import UvCoordinator
 
@@ -22,6 +30,9 @@ _LOGGER = logging.getLogger(__name__)
 
 #: An open trail that its source confirmed within this time is trusted in any weather.
 CONFIRMED_WINDOW = timedelta(hours=72)
+
+#: Seconds for one whole update. Each request has its own limit, but an update can need many.
+UPDATE_TIMEOUT = 90
 
 type HiihtoladutConfigEntry = ConfigEntry[HiihtoladutCoordinator]
 
@@ -86,12 +97,17 @@ class HiihtoladutCoordinator(DataUpdateCoordinator[dict[str, Trail]]):
         entry, source = self.config_entry, self.provider.name
         health = async_get_health(self.hass, entry)
         try:
-            trails = await self.provider.async_get_trails(self.area_id)
+            async with asyncio.timeout(UPDATE_TIMEOUT):
+                trails = await self.provider.async_get_trails(self.area_id)
+        except TimeoutError:
+            error = f"{source}: no complete answer in {UPDATE_TIMEOUT} seconds"
+            health.async_source_problem(self.hass, entry, source, UNREACHABLE, error)
+            raise UpdateFailed(error) from None
         except ProviderError as err:
             problem = CHANGED if isinstance(err, ProviderDataError) else UNREACHABLE
             health.async_source_problem(self.hass, entry, source, problem, str(err))
             raise UpdateFailed(str(err)) from err
-        except (AttributeError, LookupError, TypeError, ValueError) as err:
+        except UNEXPECTED_DATA as err:
             # The provider met data it was not written for.
             _LOGGER.debug("Unexpected data from %s", source, exc_info=True)
             health.async_source_problem(self.hass, entry, source, CHANGED, repr(err))

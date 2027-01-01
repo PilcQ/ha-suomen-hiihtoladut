@@ -72,20 +72,44 @@ async def async_setup_entry(
 ) -> None:
     """Create sensors for the followed trails."""
     coordinator = entry.runtime_data
-    followed = [t for t in entry.options.get(CONF_TRAILS, []) if t in coordinator.data]
-    entities: list[SensorEntity] = [
-        TrailSensor(coordinator, trail_id, description)
-        for trail_id in followed
-        for description in SENSORS
-    ]
-    entities.extend(LastOpenedSensor(coordinator, trail_id) for trail_id in followed)
-    if followed:
+
+    @callback
+    def add_trails(trail_ids: list[str]) -> None:
+        async_add_entities(
+            [
+                *(TrailSensor(coordinator, t, d) for t in trail_ids for d in SENSORS),
+                *(LastOpenedSensor(coordinator, t) for t in trail_ids),
+            ]
+        )
+
+    async_follow_trails(entry, add_trails)
+    entities: list[SensorEntity] = []
+    if followed := entry.options.get(CONF_TRAILS, []):
         entities.append(AreaOpenKmSensor(coordinator, followed))
     if coordinator.snow is not None:
         entities.append(SnowDepthSensor(coordinator.snow, entry))
     if coordinator.uv is not None:
         entities.append(UvIndexSensor(coordinator.uv, entry))
     async_add_entities(entities)
+
+
+@callback
+def async_follow_trails(
+    entry: HiihtoladutConfigEntry, add_trails: Callable[[list[str]], None]
+) -> None:
+    """Add the followed trails now, and those missing from the source when they appear."""
+    coordinator = entry.runtime_data
+    added: set[str] = set()
+
+    @callback
+    def add_new() -> None:
+        followed = entry.options.get(CONF_TRAILS, [])
+        if new := [t for t in followed if t in coordinator.data and t not in added]:
+            added.update(new)
+            add_trails(new)
+
+    add_new()
+    entry.async_on_unload(coordinator.async_add_listener(add_new))
 
 
 def trail_device(coordinator: HiihtoladutCoordinator, trail_id: str) -> DeviceInfo:
