@@ -14,6 +14,8 @@ from typing import Any, Self
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from homeassistant.util import dt as dt_util
 
+from .text import plain_text
+
 #: A trail counts as freshly groomed for this long after maintenance.
 GROOMED_WINDOW = timedelta(hours=24)
 TIMEOUT = ClientTimeout(total=30)
@@ -64,6 +66,14 @@ class Trail:
     extra: dict[str, object] = field(default_factory=dict)
     #: The source's own status, before a recent grooming upgraded it to groomed.
     reported: TrailStatus | None = None
+
+    def __post_init__(self) -> None:
+        """Clean the free texts here, so that it covers every source and saved data."""
+        self.name = plain_text(self.name) or self.id
+        self.condition = plain_text(self.condition)
+        self.notes = plain_text(self.notes)
+        if isinstance(description := self.extra.get("description"), str):
+            self.extra = self.extra | {"description": plain_text(description)}
 
     @classmethod
     def from_saved(cls, data: dict[str, Any]) -> Self:
