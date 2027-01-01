@@ -15,7 +15,14 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.hiihtoladut.const import CONF_AREA, CONF_PROVIDER, CONF_TRAILS, DOMAIN
+from custom_components.hiihtoladut import providers
+from custom_components.hiihtoladut.const import (
+    CONF_ADDRESS,
+    CONF_AREA,
+    CONF_PROVIDER,
+    CONF_TRAILS,
+    DOMAIN,
+)
 from custom_components.hiihtoladut.health import UNREACHABLE, async_get_health
 from custom_components.hiihtoladut.providers import ProviderError
 from custom_components.hiihtoladut.providers.fluent import DOMAIN_LIST_URL, FluentProvider
@@ -112,7 +119,7 @@ async def test_fluent_works_while_the_portal_is_down(
 
 async def test_fluent_requests_run_side_by_side(hass: HomeAssistant) -> None:
     provider = FluentProvider(async_get_clientsession(hass))
-    provider._api["kuopio"] = KUOPIO
+    provider.addresses["kuopio"] = KUOPIO
     barrier = asyncio.Barrier(3)
     names = {"venue-type": "types", "venue-status": "statuses", "venue": "venues"}
 
@@ -137,3 +144,53 @@ async def test_config_flow_survives_unexpected_data(hass: HomeAssistant, method:
             result["flow_id"], {CONF_AREA: "riihimaki"}
         )
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_fluent_address_survives_a_restart(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """After the first update the trails load without the portal, also after a restart."""
+    providers.PROVIDERS["fluent"] = FluentProvider
+    _mock_kuopio(aioclient_mock)
+    trail = _load("fluent_venues.json")["features"][0]["properties"]["id"]
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="fluent_kuopio",
+        title="Kuopio",
+        data={CONF_PROVIDER: "fluent", CONF_AREA: "kuopio"},
+        options={CONF_TRAILS: [trail]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.data[CONF_ADDRESS] == KUOPIO
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DOMAIN_LIST_URL, status=503)
+    _mock_kuopio(aioclient_mock)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.state is ConfigEntryState.LOADED
+    assert not [c for c in aioclient_mock.mock_calls if str(c[1]) == DOMAIN_LIST_URL]
+
+
+async def test_moved_fluent_service_is_found_at_startup(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """An old saved address must not keep the setup failing."""
+    providers.PROVIDERS["fluent"] = FluentProvider
+    old = "https://old.example.com/api"
+    for path in ("venue-type/list", "venue-status/list", "venue/list"):
+        aioclient_mock.get(f"{old}/public/{path}", status=404)
+    _mock_kuopio(aioclient_mock)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="fluent_kuopio",
+        title="Kuopio",
+        data={CONF_PROVIDER: "fluent", CONF_AREA: "kuopio", CONF_ADDRESS: old},
+        options={CONF_TRAILS: []},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.data[CONF_ADDRESS] == KUOPIO
