@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -13,8 +14,10 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.hiihtoladut.providers import ProviderDataError, ProviderError, TrailStatus
 from custom_components.hiihtoladut.providers.tekla_wfs import (
     SITES,
+    TeklaSite,
     TeklaWfsProvider,
     is_open,
+    map_link,
     trail_name,
 )
 
@@ -55,7 +58,16 @@ async def test_trails(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) 
     assert tykki.lit is False
     assert tykki.open_km == tykki.length_km == 0.08
     assert tykki.extra == {"segments": 3, "segments_open": 3}
-    assert tykki.url == "https://kartta.riihimaki.fi/"
+    # The map opens at the trail, with the trail layers on.
+    url = urlsplit(tykki.url)
+    assert f"{url.scheme}://{url.netloc}{url.path}" == "https://kartta.riihimaki.fi/IMS/"
+    query = parse_qs(url.query)
+    assert query["layers"] == ["Opaskartta"]
+    assert query["lon"] == ["Latujen kunnossapitotieto", "Kuntopolut/Hiihtoladut"]
+    north, east = map(int, query["cp"][0].split(","))
+    assert 6_734_800 < north < 6_735_050
+    assert 25_483_350 < east < 25_483_600
+    assert query["z"] == ["1"]
 
     # One segment in use out of four does not open the trail.
     varuskunta = trails["varuskunnan_kuntorata_valaistu_latu"]
@@ -68,6 +80,17 @@ async def test_trails(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) 
     vahteristo = trails["vahteriston_ulkoilureitti_valaistu_latu"]
     assert vahteristo.status is TrailStatus.CLOSED
     assert vahteristo.open_km == 0.0
+
+
+def test_map_link() -> None:
+    site = SITES["riihimaki"]
+    # A long trail is opened zoomed out, and a huge one at the widest level.
+    assert map_link(site, [(0, 0), (2600, 1400)]).endswith("&cp=700,1300&z=4")
+    assert map_link(site, [(0, 0), (90000, 0)]).endswith("&z=16")
+    # Without coordinates the layers are still turned on.
+    assert map_link(site, []).endswith("&lon=Kuntopolut%2FHiihtoladut")
+    plain = TeklaSite(id="x", name="X", wfs_url="", typename="", map_url="https://example.com/")
+    assert map_link(plain, [(0, 0)]) == "https://example.com/"
 
 
 def test_open_rule() -> None:

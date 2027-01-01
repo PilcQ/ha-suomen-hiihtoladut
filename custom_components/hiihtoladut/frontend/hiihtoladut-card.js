@@ -12,7 +12,7 @@
  *   uv_min: 3                               # optional, lowest UV index to warn about
  *   sort: false                             # optional, keep the order of the entities
  */
-const CARD_VERSION = "1.2.1";
+const CARD_VERSION = "1.2.2";
 
 const TEXT = {
   fi: {
