@@ -137,7 +137,7 @@ When Home Assistant is in Finnish, the entity IDs are Finnish too: `sensor.puijo
 
 | Option | Description |
 | --- | --- |
-| `entities` | **Required.** Status sensors of the trails to show |
+| `entities` | **Required.** Status sensors of the trails to show. If a sensor's entity ID changes later, the card finds it by itself |
 | `sort` | Show open trails first, the latest groomed on top, and closed trails last (default `true`). `false` keeps your own order |
 | `title` | Card title (default "Hiihtoladut" / "Ski trails") |
 | `snow_entity` | Snow depth sensor shown in the header (default: the first trail's area) |
@@ -187,6 +187,8 @@ Download `hiihtoladut.zip` from the [latest release](https://github.com/PilcQ/ha
 | A followed trail is missing | The source has removed or renamed it. Pick the trails again under **Configure**. The missing trail is dropped when you save. |
 | **Configure** says the area is not loaded | The source did not answer when the area was added. Setup is retried automatically; try again when the area works. |
 | **Configure** says the source lists no trails | The source returned an empty list, often only for a while. Your followed trails are kept; try again later. |
+| The card says a trail is not found | The trail was removed, or its entity ID changed in a way the card cannot follow. Pick the trail again in the card settings. |
+| An automation stopped after an entity ID changed | The card follows a changed ID, but automations do not. Pick the sensor again in the automation. |
 | The card does not show up | Reload the page without the cache (Ctrl+F5), or restart the mobile app. |
 
 When you report a problem, you can attach the diagnostics: the menu (⋮) of the area → **Download diagnostics**. It also works when the source is down. The file names the area and the trails you follow, tells when the source last worked and describes the structure of its latest responses, but holds no coordinates.

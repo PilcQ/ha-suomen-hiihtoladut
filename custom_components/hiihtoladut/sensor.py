@@ -31,6 +31,10 @@ from .uv import SOURCE_STATION, UvCoordinator
 
 PARALLEL_UPDATES = 0
 
+#: Entity registry option and state attribute with the earlier entity ids of a status sensor.
+PREVIOUS_IDS = "previous_entity_ids"
+MAX_PREVIOUS_IDS = 10
+
 
 @dataclass(frozen=True, kw_only=True)
 class TrailSensorDescription(SensorEntityDescription):
@@ -82,6 +86,7 @@ async def async_setup_entry(
             ]
         )
 
+    async_remember_renames(hass, entry)
     async_follow_trails(entry, add_trails)
     entities: list[SensorEntity] = [LastFetchedSensor(coordinator)]
     if followed := entry.options.get(CONF_TRAILS, []):
@@ -91,6 +96,40 @@ async def async_setup_entry(
     if coordinator.uv is not None:
         entities.append(UvIndexSensor(coordinator.uv, entry))
     async_add_entities(entities)
+
+
+@callback
+def async_remember_renames(hass: HomeAssistant, entry: HiihtoladutConfigEntry) -> None:
+    """Keep the earlier entity ids of the status sensors, so that the card finds them.
+
+    They are kept in the entity registry, which also removes them with the sensor.
+    """
+    registry = er.async_get(hass)
+
+    @callback
+    def remember(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        data = event.data
+        if data["action"] != "update" or "old_entity_id" not in data:
+            return
+        sensor = registry.async_get(data["entity_id"])
+        if (
+            sensor is None
+            or sensor.config_entry_id != entry.entry_id
+            or sensor.translation_key != "status"
+        ):
+            return
+        options = sensor.options.get(DOMAIN, {})
+        earlier = [
+            entity_id
+            for entity_id in options.get(PREVIOUS_IDS, [])
+            if entity_id not in (data["entity_id"], data["old_entity_id"])
+        ]
+        earlier = [*earlier, data["old_entity_id"]][-MAX_PREVIOUS_IDS:]
+        registry.async_update_entity_options(
+            sensor.entity_id, DOMAIN, {**options, PREVIOUS_IDS: earlier}
+        )
+
+    entry.async_on_unload(hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, remember))
 
 
 @callback
@@ -191,6 +230,7 @@ class TrailSensor(TrailEntity, SensorEntity):
     """A sensor for one trail."""
 
     entity_description: TrailSensorDescription
+    _unrecorded_attributes = frozenset({PREVIOUS_IDS})
 
     def __init__(
         self,
@@ -225,6 +265,7 @@ class TrailSensor(TrailEntity, SensorEntity):
             "map_url": trail.url,
             **{k: v for k, v in trail.extra.items() if v is not None},
             **self._area_entities(),
+            **self._previous_ids(),
         }
 
     async def async_added_to_hass(self) -> None:
@@ -233,12 +274,12 @@ class TrailSensor(TrailEntity, SensorEntity):
         self._area_hints = self._area_entities()
         self.async_on_remove(
             self.hass.bus.async_listen(
-                er.EVENT_ENTITY_REGISTRY_UPDATED, self._async_registry_updated
+                er.EVENT_ENTITY_REGISTRY_UPDATED, self._async_area_entity_renamed
             )
         )
 
     @callback
-    def _async_registry_updated(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+    def _async_area_entity_renamed(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
         # A renamed area entity must be found by its new id.
         if event.data["action"] == "update" and "entity_id" not in event.data["changes"]:
             return
@@ -246,6 +287,10 @@ class TrailSensor(TrailEntity, SensorEntity):
         if hints != getattr(self, "_area_hints", None):
             self._area_hints = hints
             self.async_write_ha_state()
+
+    def _previous_ids(self) -> dict[str, list[str]]:
+        options = self.registry_entry.options.get(DOMAIN, {}) if self.registry_entry else {}
+        return {PREVIOUS_IDS: list(ids)} if (ids := options.get(PREVIOUS_IDS)) else {}
 
     def _area_entities(self) -> dict[str, str]:
         return area_entity_ids(self.hass, self.coordinator.config_entry.unique_id)

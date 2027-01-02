@@ -181,3 +181,40 @@ async def test_renamed_area_entity_is_found(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     status = hass.states.get("sensor.peltosaari_5_km_status")
     assert status.attributes["area_fetched_entity"] == "sensor.suomi_riihimaki_data_fetched"
+
+
+async def test_status_sensor_remembers_its_earlier_ids(hass: HomeAssistant) -> None:
+    """The card finds a renamed trail by the entity ID it was configured with."""
+    entry = _entry(hass, ["t1"])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    old, new, newest = (f"sensor.{p}peltosaari_5_km_status" for p in ("", "suomi_", "piha_"))
+    assert "previous_entity_ids" not in hass.states.get(old).attributes
+
+    registry = er.async_get(hass)
+    registry.async_update_entity(old, new_entity_id=new)
+    await hass.async_block_till_done()
+    assert hass.states.get(new).attributes["previous_entity_ids"] == [old]
+    registry.async_update_entity(new, new_entity_id=newest)
+    await hass.async_block_till_done()
+    assert hass.states.get(newest).attributes["previous_entity_ids"] == [old, new]
+
+    # Kept over a reload, and the present ID is never among the earlier ones.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(newest).attributes["previous_entity_ids"] == [old, new]
+    registry.async_update_entity(newest, new_entity_id=old)
+    await hass.async_block_till_done()
+    assert hass.states.get(old).attributes["previous_entity_ids"] == [new, newest]
+
+
+async def test_only_status_sensors_remember_earlier_ids(hass: HomeAssistant) -> None:
+    entry = _entry(hass, ["t1"])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    registry.async_update_entity(
+        "sensor.peltosaari_5_km_open_km", new_entity_id="sensor.suomi_peltosaari_5_km_open_km"
+    )
+    await hass.async_block_till_done()
+    assert DOMAIN not in registry.async_get("sensor.suomi_peltosaari_5_km_open_km").options

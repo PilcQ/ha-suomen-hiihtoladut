@@ -12,7 +12,7 @@
  *   uv_min: 3                               # optional, lowest UV index to warn about
  *   sort: false                             # optional, keep the order of the entities
  */
-const CARD_VERSION = "1.2.3";
+const CARD_VERSION = "1.2.4";
 
 const TEXT = {
   fi: {
@@ -25,7 +25,7 @@ const TEXT = {
     pick: "Ei vielä latuja. Valitse kortin asetuksista seuraamiesi latujen Tila-sensorit.",
     prepared: "Pohjustettu", no_tracks: "Ei latu-uraa", map: "Kartta", poor: "Huono kunto", none: "Ei tietoa", f_sort: "Avoimet ladut ensin",
     down: "Lähde ei vastaa.", down_data: "Näytetään tiedot, jotka haettiin", down_empty: "Tietoja ei ole vielä saatu.",
-    missing: "Entiteettiä ei löydy",
+    missing: "Latua ei löydy", missing_tip: "Latu on poistettu tai sen tunnus on vaihtunut. Valitse latu uudelleen kortin asetuksista.",
     f_title: "Otsikko", f_entities: "Ladut (Tila-sensorit)", f_snow: "Lumensyvyys (valinnainen)",
     f_notes: "Näytä huomiot", f_weather: "Sää (valinnainen)",
     updated: "Tiedot haettu", weather_by: "Sää",
@@ -44,7 +44,7 @@ const TEXT = {
     pick: "No trails yet. Pick the Status sensors of your trails in the card settings.",
     prepared: "Base only", no_tracks: "No tracks yet", map: "Map", poor: "Poor", none: "No data", f_sort: "Open trails first",
     down: "The source does not answer.", down_data: "Showing the data fetched", down_empty: "No data has been received yet.",
-    missing: "Entity not found",
+    missing: "Not found", missing_tip: "The trail was removed or its entity ID changed. Pick the trail again in the card settings.",
     f_title: "Title", f_entities: "Trails (Status sensors)", f_snow: "Snow depth (optional)",
     f_notes: "Show notes", f_weather: "Weather (optional)",
     updated: "Data fetched", weather_by: "Weather",
@@ -166,6 +166,30 @@ function linked(text) {
   }).join("");
 }
 
+// Text as it appears in an entity id, by the same rules as Home Assistant.
+const slug = (text) => String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/(\d),(?=\d)/g, "$1").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+// Status sensor whose id used to be the given one, or null when none or several fit.
+function renamedTrail(id, hass, statusIds) {
+  const only = (ids) => (ids.length === 1 ? ids[0] : null);
+  // The integration remembers the earlier ids of its sensors.
+  const known = statusIds.filter((s) => hass.states[s]?.attributes?.previous_entity_ids?.includes(id));
+  if (known.length) return only(known);
+  // Renamed before it did: Home Assistant builds the id from the area (since 2026.8), the
+  // trail and the sensor. Any other beginning may belong to another trail, so it does not fit.
+  const areas = new Set(["", ...Object.values(hass.areas || {}).map((a) => `${slug(a.name)}_`)]);
+  return only(statusIds.filter((s) => {
+    const device = hass.devices?.[hass.entities[s].device_id];
+    return [device?.name, device?.name_by_user].filter(Boolean).some((name) =>
+      ["status", "tila"].some((key) => {
+        const end = `${slug(name)}_${key}`;
+        const object = String(id).replace(/^sensor\./, "");
+        return object.endsWith(end) && areas.has(object.slice(0, -end.length));
+      }));
+  }));
+}
+
 class HiihtoladutCard extends HTMLElement {
   static getConfigForm() {
     return {
@@ -207,10 +231,10 @@ class HiihtoladutCard extends HTMLElement {
   }
 
   _area(kind) {
-    // Explicit config wins; otherwise use the area of the first trail that has one.
+    // Explicit config wins while it exists; otherwise use the area of the first trail that has one.
     const configured = this._config?.[`${kind}_entity`];
-    if (configured) return configured;
-    for (const id of this._config?.entities || []) {
+    if (configured && this._hass?.states[configured]) return configured;
+    for (const id of this._trails || []) {
       const hint = this._hass?.states[id]?.attributes?.[`area_${kind}_entity`];
       if (hint) return hint;
     }
@@ -219,12 +243,31 @@ class HiihtoladutCard extends HTMLElement {
 
   // Sensors that tell when each area of the card was last fetched.
   _fetchedIds() {
-    const ids = (this._config?.entities || []).map((id) => this._hass?.states[id]?.attributes?.area_fetched_entity);
+    const ids = (this._trails || []).map((id) => this._hass?.states[id]?.attributes?.area_fetched_entity);
     return [...new Set(ids.filter(Boolean))];
   }
 
+  // The configured trails by their present ids: a renamed sensor is found by its old id.
+  _findTrails() {
+    const hass = this._hass;
+    if (this._registry !== hass.entities) {
+      this._registry = hass.entities;
+      this._statusIds = Object.values(hass.entities || {})
+        .filter((e) => e.platform === "hiihtoladut" && e.translation_key === "status").map((e) => e.entity_id);
+    }
+    const ids = this._config.entities.map((id) => (hass.states[id] ? id : renamedTrail(id, hass, this._statusIds) ?? id));
+    return [...new Set(ids)];
+  }
+
+  // Everything the card shows from Home Assistant; it draws again only when one of these changes.
+  _inputs() {
+    const { states, language, locale, config } = this._hass;
+    const ids = [...this._trails, this._area("snow"), this._area("weather"), this._area("uv"), ...this._fetchedIds()];
+    return [language, locale, config?.time_zone, ...ids, ...ids.map((id) => states[id])];
+  }
+
   _sorted() {
-    const ids = this._config.entities;
+    const ids = this._trails;
     if (!this._config.sort) return ids;
     const key = (id) => {
       const st = this._hass.states[id];
@@ -240,16 +283,17 @@ class HiihtoladutCard extends HTMLElement {
     }
     this._config = { sort: true, show_notes: true, show_uv: true, uv_min: 3, ...config, entities: config.entities || [] };
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    if (this._hass) this._trails = this._findTrails();
     this._render();
   }
 
   set hass(hass) {
-    const prev = this._hass;
     this._hass = hass;
-    const ids = [...(this._config?.entities || []), this._area("snow"), this._area("weather"), this._area("uv"), ...this._fetchedIds()].filter(Boolean);
-    this._hass = prev;
-    const changed = !this._hass || ids.some((id) => this._hass.states[id] !== hass.states[id]) || this._hass.language !== hass.language;
-    this._hass = hass;
+    if (!this._config) return;
+    this._trails = this._findTrails();
+    const inputs = this._inputs();
+    const changed = inputs.length !== this._shown?.length || inputs.some((value, i) => value !== this._shown[i]);
+    this._shown = inputs;
     if (changed) this._render();
   }
 
@@ -276,7 +320,7 @@ class HiihtoladutCard extends HTMLElement {
 
   _row(id, t) {
     const st = this._hass.states[id];
-    if (!st) return `<div class="row missing">${esc(t.missing)}: ${esc(id)}</div>`;
+    if (!st) return this._missingRow(id, t);
     const a = st.attributes;
     const status = rowStatus(st);
     const s = STATUS[status];
@@ -310,6 +354,22 @@ class HiihtoladutCard extends HTMLElement {
           ${chips.length && !closed ? `<div class="chips">${chips.join("")}</div>` : ""}
           ${doubt}
           ${notes}
+        </div>
+      </div>`;
+  }
+
+  _missingRow(id, t) {
+    const words = String(id).replace(/^[^.]*\./, "").replace(/_(tila|status)(_\d+)?$/, "").replace(/_/g, " ").trim();
+    const name = words.charAt(0).toUpperCase() + words.slice(1);
+    return `
+      <div class="row missing" title="${esc(id)}">
+        <div class="badge" style="--c:${STATUS.unknown.color}"><ha-icon icon="${STATUS.unknown.icon}"></ha-icon></div>
+        <div class="main">
+          <div class="top">
+            <span class="name">${esc(name)}</span>
+            <span class="status" style="--c:${STATUS.unknown.color}">${esc(t.missing)}</span>
+          </div>
+          <div class="age">${esc(t.missing_tip)}</div>
         </div>
       </div>`;
   }
@@ -432,7 +492,7 @@ class HiihtoladutCard extends HTMLElement {
       .row.closed .badge { width: 28px; height: 28px; margin: 0 6px; }
       .row.closed .badge ha-icon { --mdc-icon-size: 18px; }
       .row.closed .notes { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .missing { color: var(--error-color, #e5484d); cursor: default; }
+      .missing { cursor: default; }
       </style>
       <ha-card>
         <div class="header">
